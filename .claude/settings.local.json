@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(unzip -o job-agent-system.zip)",
+      "Bash(claude --version)",
+      "Read(//c/Users/Shefin/**)",
+      "Bash(mkdir -p \"C:/Users/Shefin/JobApplications/_skills\")",
+      "Bash(mkdir -p \"C:/Users/Shefin/JobApplications/.claude/commands\")",
+      "Bash(cp \"c:/Users/Shefin/Claude_Job_tailor/.claude/commands/tailor.md\" \"C:/Users/Shefin/JobApplications/.claude/commands/tailor.md\")",
+      "Bash(cp \"c:/Users/Shefin/Claude_Job_tailor/.claude/commands/search.md\" \"C:/Users/Shefin/JobApplications/.claude/commands/search.md\")",
+      "Bash(cp \"c:/Users/Shefin/Claude_Job_tailor/.claude/commands/ats.md\" \"C:/Users/Shefin/JobApplications/.claude/commands/ats.md\")"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "filesystem",
+    "github",
+    "memory",
+    "fetch",
+    "puppeteer",
+    "sequential-thinking"
+  ]
+}
