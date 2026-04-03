@@ -1,162 +1,136 @@
 """
-app.py  –  Job Tailor web application (Flask)
-
-Run:
-    cd C:\\Users\\Shefin\\Claude_Job_tailor
-    python app.py
-
-Then open:  http://localhost:5000
+app.py  –  Job Tailor Flask backend
+Run:  python app.py
+Open: http://localhost:5001
 """
 
-import os, sys, json, uuid, io, copy, time, threading
+import os, sys, json, uuid, io, copy, time, threading, traceback
 import warnings
 warnings.filterwarnings("ignore")
 
-from flask import (Flask, render_template, request, jsonify,
-                   send_file, session as flask_session)
+# Load .env (ANTHROPIC_API_KEY=sk-ant-...)
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+except ImportError:
+    pass
+
+from flask import Flask, render_template, request, jsonify, send_file
 from werkzeug.utils import secure_filename
 
-# ── Local modules ─────────────────────────────────────────────────────────────
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 
-from generate_pdfs import (build_resume, build_cover_letter, build_all,
-                            EN, DE, CL_EN, CL_DE, PHOTO_PATH, SCRIPT_DIR as _GEN_DIR)
+from generate_pdfs import (build_resume, build_cover_letter, EN, DE,
+                            CL_EN, CL_DE, PHOTO_PATH)
 from ats_scorer import score_resume, get_resume_text_from_data
 
-# ── Optional: Anthropic Claude API for intelligent tailoring ──────────────────
 try:
     import anthropic
-    _ANTHROPIC_AVAILABLE = True
+    _HAS_CLAUDE = True
 except ImportError:
-    _ANTHROPIC_AVAILABLE = False
+    _HAS_CLAUDE = False
 
-# ── Optional: pdfplumber for PDF text extraction ──────────────────────────────
 try:
     import pdfplumber
-    _PDFPLUMBER_AVAILABLE = True
+    _HAS_PDFPLUMBER = True
 except ImportError:
-    _PDFPLUMBER_AVAILABLE = False
+    _HAS_PDFPLUMBER = False
 
-# ── App setup ─────────────────────────────────────────────────────────────────
+# ── Flask app ──────────────────────────────────────────────────────────────────
 app = Flask(__name__, template_folder="templates", static_folder="static")
-app.secret_key = os.environ.get("FLASK_SECRET", os.urandom(32))
-app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024  # 32 MB
+app.secret_key = os.environ.get("FLASK_SECRET", "jobtailor-dev-secret")
+app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 
-UPLOAD_DIR  = os.path.join(SCRIPT_DIR, "uploads")
-OUTPUT_DIR  = os.path.join(SCRIPT_DIR, "generated")
-ALLOWED_IMG = {"png", "jpg", "jpeg", "gif", "webp"}
-ALLOWED_PDF = {"pdf"}
-
+UPLOAD_DIR = os.path.join(SCRIPT_DIR, "uploads")
+OUTPUT_DIR = os.path.join(SCRIPT_DIR, "generated")
 for d in (UPLOAD_DIR, OUTPUT_DIR):
     os.makedirs(d, exist_ok=True)
 
-# ── In-memory session store  (keyed by sid) ───────────────────────────────────
-# Each entry: { photo_path, resume_text, jd, mods, pdfs:{key:filepath}, ats:{} }
+# ── Session store ──────────────────────────────────────────────────────────────
 _STORE: dict = {}
-_STORE_LOCK  = threading.Lock()
+_LOCK = threading.Lock()
 
-SESSION_TTL = 3600 * 8  # 8 hours
-
-def _purge_old():
-    """Remove sessions older than SESSION_TTL."""
-    now = time.time()
-    with _STORE_LOCK:
-        stale = [k for k, v in _STORE.items()
-                 if now - v.get("ts", 0) > SESSION_TTL]
-        for k in stale:
-            del _STORE[k]
-
-
-def _get_store(sid: str) -> dict:
-    with _STORE_LOCK:
+def store_get(sid: str) -> dict:
+    with _LOCK:
         if sid not in _STORE:
             _STORE[sid] = {"ts": time.time()}
         _STORE[sid]["ts"] = time.time()
         return _STORE[sid]
 
+def store_purge():
+    now = time.time()
+    with _LOCK:
+        stale = [k for k, v in _STORE.items() if now - v.get("ts", 0) > 28800]
+        for k in stale:
+            del _STORE[k]
 
-# ── PDF helpers ───────────────────────────────────────────────────────────────
 
-def _pdf_bytes(pdf_obj) -> bytes:
-    """Get PDF bytes from an fpdf object."""
-    return bytes(pdf_obj.output())
+# ── PDF helpers ────────────────────────────────────────────────────────────────
+
+def pdf_bytes(obj) -> bytes:
+    return bytes(obj.output())
 
 
-def _generate_pdfs(en_data: dict, de_data: dict,
-                   cl_en_data: dict, cl_de_data: dict,
-                   photo_path: str, sid: str) -> dict:
-    """Build all 4 PDFs and save to OUTPUT_DIR. Returns {key: filepath}."""
-    photo = photo_path if photo_path and os.path.isfile(photo_path) else PHOTO_PATH
-    if not os.path.isfile(photo):
-        photo = ""
-
+def generate_pdfs(en, de, cl_en, cl_de, photo, sid) -> dict:
+    """Build 4 PDFs, return {key: filepath}."""
+    p = photo if photo and os.path.isfile(photo) else \
+        PHOTO_PATH if os.path.isfile(PHOTO_PATH) else ""
     pairs = [
-        (build_resume(en_data, photo),      f"{sid}_resume_EN.pdf"),
-        (build_resume(de_data, photo),      f"{sid}_resume_DE.pdf"),
-        (build_cover_letter(cl_en_data),    f"{sid}_cl_EN.pdf"),
-        (build_cover_letter(cl_de_data),    f"{sid}_cl_DE.pdf"),
+        (build_resume(en, p),         f"{sid}_resume_EN.pdf",  "resume_EN"),
+        (build_resume(de, p),         f"{sid}_resume_DE.pdf",  "resume_DE"),
+        (build_cover_letter(cl_en),   f"{sid}_cl_EN.pdf",      "cl_EN"),
+        (build_cover_letter(cl_de),   f"{sid}_cl_DE.pdf",      "cl_DE"),
     ]
     paths = {}
-    keys  = ["resume_EN", "resume_DE", "cl_EN", "cl_DE"]
-    for (pdf_obj, fname), key in zip(pairs, keys):
+    for obj, fname, key in pairs:
         out = os.path.join(OUTPUT_DIR, fname)
-        pdf_obj.output(out)
+        obj.output(out)
         paths[key] = out
     return paths
 
 
-# ── Claude tailoring (optional) ───────────────────────────────────────────────
+# ── Claude tailoring ───────────────────────────────────────────────────────────
 
-def _tailor_with_claude(en_data: dict, jd: str, mods: str) -> dict:
-    """
-    Use Claude API to rewrite summary and bullets to better match the JD.
-    Falls back to original en_data if API unavailable or call fails.
-    """
+def tailor_with_claude(en_data: dict, jd: str, mods: str) -> dict:
     api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    if not (_ANTHROPIC_AVAILABLE and api_key):
+    if not (_HAS_CLAUDE and api_key and jd):
         return en_data
 
-    # Build a compact profile for the prompt
     profile = {
-        "summary":    en_data["summary"],
-        "experience": [{"company": e["company"], "role": e["role"],
-                        "bullets": e["bullets"]}
-                       for e in en_data["experience"]],
-        "projects":   [{"name": p["name"], "bullets": p["bullets"]}
-                       for p in en_data["projects"]],
+        "summary": en_data["summary"],
+        "experience": [
+            {"company": e["company"], "role": e["role"], "bullets": e["bullets"]}
+            for e in en_data["experience"]
+        ],
+        "projects": [
+            {"name": p["name"], "bullets": p["bullets"]}
+            for p in en_data["projects"]
+        ],
     }
 
-    prompt = f"""You are a professional resume tailoring specialist.
+    prompt = f"""You are a resume tailoring expert. Rewrite the candidate's resume content to match the job description.
 
-RULES (non-negotiable):
-1. Every bullet must follow PSI format: Problem → Strategy (specific tools/skills used) → Solution → Impact (quantified where possible)
-2. NEVER use: leverage, utilize, spearhead, synergy, holistic, robust, streamline, cutting-edge, dynamic, innovative, impactful, seamless, empower, transformative, proactive, game-changer, paradigm, ecosystem, scalable, next-generation, revolutionize, best-in-class
-3. Write like a human engineer explaining their work — direct, grounded, specific
-4. Keep ALL facts accurate — never invent skills, tools, or numbers not in the profile
-5. Emphasise skills and experiences most relevant to the JD
-6. Reorder bullets to put most JD-relevant first
-7. Minimum 2 bullets per project
+STRICT RULES:
+1. Every bullet: Problem first, then tools/strategy used, then quantified outcome
+2. Bold key tools and numbers with **asterisks** like **Python**, **15%**, **CUDA**
+3. Write like an engineer — direct, specific, no fluff
+4. Never invent skills or numbers not in the original profile
+5. Emphasise what matches the JD most — reorder bullets accordingly
+6. Minimum 2 bullets per project
+7. Do NOT use: leverage, utilize, spearhead, synergy, innovative, scalable, dynamic, robust, seamless, holistic, empower, transformative, streamline, cutting-edge, impactful
 
-CANDIDATE PROFILE (Python dict):
+ORIGINAL PROFILE:
 {json.dumps(profile, indent=2)}
 
 JOB DESCRIPTION:
 {jd[:4000]}
 
-SPECIFIC MODIFICATIONS REQUESTED BY CANDIDATE:
-{mods or "(none)"}
+MODIFICATIONS REQUESTED:
+{mods or "None"}
 
-Return ONLY valid JSON with this exact structure (no markdown fences, no commentary):
-{{
-  "summary": "...",
-  "experience": [
-    {{"company": "...", "role": "...", "bullets": ["...", "..."]}}
-  ],
-  "projects": [
-    {{"name": "...", "bullets": ["...", "..."]}}
-  ]
-}}"""
+Return ONLY a JSON object. No markdown. No explanation. Exact schema:
+{{"summary":"...","experience":[{{"company":"...","role":"...","bullets":["..."]}}],"projects":[{{"name":"...","bullets":["..."]}}]}}"""
 
     try:
         client = anthropic.Anthropic(api_key=api_key)
@@ -166,39 +140,43 @@ Return ONLY valid JSON with this exact structure (no markdown fences, no comment
             messages=[{"role": "user", "content": prompt}]
         )
         raw = resp.content[0].text.strip()
-        # Strip accidental markdown fences
-        raw = raw.lstrip("```json").lstrip("```").rstrip("```").strip()
-        tailored = json.loads(raw)
 
+        # Strip any accidental markdown code fences
+        if raw.startswith("```"):
+            raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
+        if raw.endswith("```"):
+            raw = raw.rsplit("```", 1)[0]
+        raw = raw.strip()
+
+        tailored = json.loads(raw)
         result = copy.deepcopy(en_data)
-        result["summary"] = tailored.get("summary", en_data["summary"])
+
+        if "summary" in tailored:
+            result["summary"] = tailored["summary"]
 
         for i, exp in enumerate(tailored.get("experience", [])):
-            if i < len(result["experience"]):
+            if i < len(result["experience"]) and exp.get("bullets"):
                 result["experience"][i] = dict(result["experience"][i])
-                result["experience"][i]["bullets"] = exp.get(
-                    "bullets", result["experience"][i]["bullets"])
+                result["experience"][i]["bullets"] = exp["bullets"]
 
         for i, proj in enumerate(tailored.get("projects", [])):
-            if i < len(result["projects"]):
+            if i < len(result["projects"]) and proj.get("bullets"):
                 result["projects"][i] = dict(result["projects"][i])
-                result["projects"][i]["bullets"] = proj.get(
-                    "bullets", result["projects"][i]["bullets"])
+                result["projects"][i]["bullets"] = proj["bullets"]
 
         return result
 
-    except Exception as exc:
-        app.logger.warning(f"Claude tailoring failed: {exc}")
-        return en_data
+    except Exception as e:
+        app.logger.error(f"Claude tailoring failed: {e}\n{traceback.format_exc()}")
+        return en_data  # fall back to original
 
 
-def _extract_pdf_text(file_bytes: bytes) -> str:
-    """Extract plain text from uploaded PDF bytes."""
-    if not _PDFPLUMBER_AVAILABLE:
+def extract_pdf_text(file_bytes: bytes) -> str:
+    if not _HAS_PDFPLUMBER:
         return ""
     try:
         with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-            return "\n".join(page.extract_text() or "" for page in pdf.pages)
+            return "\n".join(p.extract_text() or "" for p in pdf.pages)
     except Exception:
         return ""
 
@@ -209,118 +187,118 @@ def _extract_pdf_text(file_bytes: bytes) -> str:
 
 @app.route("/")
 def index():
-    _purge_old()
-    return render_template("index.html",
-                           claude_available=(_ANTHROPIC_AVAILABLE and
-                                             bool(os.environ.get("ANTHROPIC_API_KEY"))))
+    store_purge()
+    claude_on = _HAS_CLAUDE and bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return render_template("index.html", claude_available=claude_on)
 
 
-# ── Upload photo / resume ─────────────────────────────────────────────────────
+@app.route("/api/status")
+def api_status():
+    return jsonify({
+        "ok": True,
+        "claude": _HAS_CLAUDE and bool(os.environ.get("ANTHROPIC_API_KEY")),
+        "pdfplumber": _HAS_PDFPLUMBER,
+        "sessions": len(_STORE),
+    })
+
 
 @app.route("/api/upload", methods=["POST"])
-def upload():
+def api_upload():
     sid = request.form.get("sid") or str(uuid.uuid4())
-    store = _get_store(sid)
-    result = {"sid": sid, "uploaded": []}
+    store = store_get(sid)
+    uploaded = []
 
-    # Photo
     if "photo" in request.files:
         f = request.files["photo"]
         if f and f.filename:
             ext = f.filename.rsplit(".", 1)[-1].lower()
-            if ext in ALLOWED_IMG:
-                fname = f"{sid}_photo.{ext}"
-                path  = os.path.join(UPLOAD_DIR, fname)
+            if ext in {"png", "jpg", "jpeg", "webp"}:
+                path = os.path.join(UPLOAD_DIR, f"{sid}_photo.{ext}")
                 f.save(path)
                 store["photo_path"] = path
-                result["uploaded"].append("photo")
+                uploaded.append("photo")
 
-    # Resume PDF (for text extraction / ATS pre-score)
+    resume_text_len = 0
     if "resume" in request.files:
         f = request.files["resume"]
-        if f and f.filename:
-            ext = f.filename.rsplit(".", 1)[-1].lower()
-            if ext in ALLOWED_PDF:
-                data = f.read()
-                text = _extract_pdf_text(data)
-                store["uploaded_resume_text"] = text
-                result["uploaded"].append("resume")
-                result["resume_text_len"] = len(text)
+        if f and f.filename and f.filename.lower().endswith(".pdf"):
+            data = f.read()
+            text = extract_pdf_text(data)
+            store["uploaded_resume_text"] = text
+            resume_text_len = len(text)
+            uploaded.append("resume")
 
-    return jsonify(result)
+    return jsonify({"sid": sid, "uploaded": uploaded,
+                    "resume_text_len": resume_text_len})
 
-
-# ── Generate tailored PDFs ────────────────────────────────────────────────────
 
 @app.route("/api/generate", methods=["POST"])
-def generate():
-    body  = request.get_json(silent=True) or {}
+def api_generate():
+    body  = request.get_json(force=True, silent=True) or {}
     sid   = body.get("sid") or str(uuid.uuid4())
     jd    = body.get("jd", "").strip()
     mods  = body.get("modifications", "").strip()
-    store = _get_store(sid)
+    store = store_get(sid)
 
     store["jd"]   = jd
     store["mods"] = mods
 
-    # Decide photo
-    photo_path = store.get("photo_path", PHOTO_PATH)
-
-    # Tailor EN data (with Claude if available, else use base)
-    en_data = _tailor_with_claude(copy.deepcopy(EN), jd, mods)
+    # Tailor content
+    en_data = tailor_with_claude(copy.deepcopy(EN), jd, mods)
     de_data = copy.deepcopy(DE)
 
-    # Generate PDFs
+    # Build PDFs
     try:
-        paths = _generate_pdfs(en_data, de_data, CL_EN, CL_DE, photo_path, sid)
+        photo = store.get("photo_path", "")
+        paths = generate_pdfs(en_data, de_data, CL_EN, CL_DE, photo, sid)
         store["pdfs"] = paths
-    except Exception as exc:
-        app.logger.error(f"PDF generation error: {exc}")
-        return jsonify({"error": str(exc)}), 500
+        store["en_data"] = en_data
+    except Exception as e:
+        app.logger.error(f"PDF generation error: {e}\n{traceback.format_exc()}")
+        return jsonify({"error": f"PDF generation failed: {e}"}), 500
 
     # ATS score
     resume_text = get_resume_text_from_data(en_data)
     ats = score_resume(resume_text, jd) if jd else None
     store["ats"] = ats
 
+    claude_used = _HAS_CLAUDE and bool(os.environ.get("ANTHROPIC_API_KEY")) and bool(jd)
     return jsonify({
-        "sid":  sid,
-        "ats":  ats,
+        "sid": sid,
+        "ats": ats,
         "docs": list(paths.keys()),
-        "claude_used": (_ANTHROPIC_AVAILABLE and
-                        bool(os.environ.get("ANTHROPIC_API_KEY")) and
-                        bool(jd)),
+        "claude_used": claude_used,
     })
 
 
-# ── Revise with feedback ──────────────────────────────────────────────────────
-
 @app.route("/api/revise", methods=["POST"])
-def revise():
-    body     = request.get_json(silent=True) or {}
+def api_revise():
+    body     = request.get_json(force=True, silent=True) or {}
     sid      = body.get("sid", "")
     feedback = body.get("feedback", "").strip()
-    store    = _get_store(sid)
 
+    if not sid:
+        return jsonify({"error": "No session ID — generate first"}), 400
     if not feedback:
         return jsonify({"error": "No feedback provided"}), 400
 
-    # Append feedback to existing mods and re-run generate
-    prev_mods = store.get("mods", "")
-    combined  = (prev_mods + "\n\nRevision feedback:\n" + feedback).strip()
+    store = store_get(sid)
+    prev  = store.get("mods", "")
+    combined = (prev + "\n\nRevision:\n" + feedback).strip()
     store["mods"] = combined
 
-    jd         = store.get("jd", "")
-    photo_path = store.get("photo_path", PHOTO_PATH)
+    jd    = store.get("jd", "")
+    photo = store.get("photo_path", "")
 
-    en_data = _tailor_with_claude(copy.deepcopy(EN), jd, combined)
+    en_data = tailor_with_claude(copy.deepcopy(EN), jd, combined)
     de_data = copy.deepcopy(DE)
 
     try:
-        paths = _generate_pdfs(en_data, de_data, CL_EN, CL_DE, photo_path, sid)
-        store["pdfs"] = paths
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+        paths = generate_pdfs(en_data, de_data, CL_EN, CL_DE, photo, sid)
+        store["pdfs"]    = paths
+        store["en_data"] = en_data
+    except Exception as e:
+        return jsonify({"error": f"PDF generation failed: {e}"}), 500
 
     resume_text = get_resume_text_from_data(en_data)
     ats = score_resume(resume_text, jd) if jd else None
@@ -329,90 +307,65 @@ def revise():
     return jsonify({"sid": sid, "ats": ats, "docs": list(paths.keys())})
 
 
-# ── ATS score only (no regen) ─────────────────────────────────────────────────
-
 @app.route("/api/score", methods=["POST"])
-def ats_score():
-    body  = request.get_json(silent=True) or {}
+def api_score():
+    body  = request.get_json(force=True, silent=True) or {}
     jd    = body.get("jd", "").strip()
     sid   = body.get("sid", "")
-    store = _get_store(sid) if sid else {}
 
-    resume_text = store.get("uploaded_resume_text", "")
-    if not resume_text:
-        # Fall back to scoring the built-in EN data
-        resume_text = get_resume_text_from_data(EN)
+    if not jd:
+        return jsonify({"error": "No JD provided"}), 400
 
-    result = score_resume(resume_text, jd)
+    store = store_get(sid) if sid else {}
+    text  = store.get("uploaded_resume_text") or get_resume_text_from_data(EN)
+    result = score_resume(text, jd)
     return jsonify(result)
 
 
-# ── Preview PDF (inline) ──────────────────────────────────────────────────────
-
 @app.route("/api/preview/<sid>/<doc>/<lang>")
-def preview(sid: str, doc: str, lang: str):
-    return _serve_pdf(sid, doc, lang, inline=True)
+def api_preview(sid, doc, lang):
+    return serve_pdf(sid, doc, lang, inline=True)
 
-
-# ── Download PDF ──────────────────────────────────────────────────────────────
 
 @app.route("/api/download/<sid>/<doc>/<lang>")
-def download(sid: str, doc: str, lang: str):
-    return _serve_pdf(sid, doc, lang, inline=False)
+def api_download(sid, doc, lang):
+    return serve_pdf(sid, doc, lang, inline=False)
 
 
-def _serve_pdf(sid: str, doc: str, lang: str, inline: bool):
-    """Shared helper for preview and download."""
-    store = _get_store(sid)
-    key   = f"{doc}_{lang}"   # e.g. resume_EN, cl_DE
+def serve_pdf(sid, doc, lang, inline):
+    store = store_get(sid)
+    key   = f"{doc}_{lang}"
     pdfs  = store.get("pdfs", {})
+    fname = f"shefin_{doc}_{lang}.pdf"
 
-    if key not in pdfs or not os.path.isfile(pdfs[key]):
-        # Fall back: generate from base data on the fly
+    if key in pdfs and os.path.isfile(pdfs[key]):
+        return send_file(pdfs[key], mimetype="application/pdf",
+                         as_attachment=not inline, download_name=fname)
+
+    # Fallback: build on the fly from base data
+    try:
         photo = store.get("photo_path", PHOTO_PATH)
         if not os.path.isfile(photo):
             photo = ""
-        try:
-            if doc == "resume":
-                data = EN if lang == "EN" else DE
-                pdf_bytes = _pdf_bytes(build_resume(data, photo))
-            else:
-                data = CL_EN if lang == "EN" else CL_DE
-                pdf_bytes = _pdf_bytes(build_cover_letter(data))
-        except Exception as exc:
-            return jsonify({"error": str(exc)}), 500
-
-        buf = io.BytesIO(pdf_bytes)
+        if doc == "resume":
+            obj = build_resume(EN if lang == "EN" else DE, photo)
+        else:
+            obj = build_cover_letter(CL_EN if lang == "EN" else CL_DE)
+        buf = io.BytesIO(pdf_bytes(obj))
         buf.seek(0)
-        fname = f"shefin_{doc}_{lang}.pdf"
         return send_file(buf, mimetype="application/pdf",
-                         as_attachment=not inline,
-                         download_name=fname)
-
-    fname = f"shefin_{doc}_{lang}.pdf"
-    return send_file(pdfs[key], mimetype="application/pdf",
-                     as_attachment=not inline,
-                     download_name=fname)
+                         as_attachment=not inline, download_name=fname)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
-# ── Status ────────────────────────────────────────────────────────────────────
-
-@app.route("/api/status")
-def status():
-    return jsonify({
-        "ok":             True,
-        "claude":         _ANTHROPIC_AVAILABLE and bool(os.environ.get("ANTHROPIC_API_KEY")),
-        "pdfplumber":     _PDFPLUMBER_AVAILABLE,
-        "active_sessions": len(_STORE),
-    })
-
-
-# ── Entry point ───────────────────────────────────────────────────────────────
+# ── Run ────────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    print("=" * 60)
-    print("  Job Tailor  –  http://localhost:5000")
-    print(f"  Claude API : {'YES' if _ANTHROPIC_AVAILABLE and os.environ.get('ANTHROPIC_API_KEY') else 'NO (set ANTHROPIC_API_KEY to enable)'}")
-    print(f"  pdfplumber : {'YES' if _PDFPLUMBER_AVAILABLE else 'NO (pip install pdfplumber)'}")
-    print("=" * 60)
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    claude_on = _HAS_CLAUDE and bool(os.environ.get("ANTHROPIC_API_KEY"))
+    print("=" * 58)
+    print("  Job Tailor  →  http://localhost:5001")
+    print(f"  Claude AI   : {'ACTIVE' if claude_on else 'OFF  (set ANTHROPIC_API_KEY)'}")
+    print(f"  PDF extract : {'YES' if _HAS_PDFPLUMBER else 'NO   (pip install pdfplumber)'}")
+    print("=" * 58)
+    app.run(host="0.0.0.0", port=5001, debug=False, threaded=True)

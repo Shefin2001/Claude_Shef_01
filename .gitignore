@@ -1,0 +1,7 @@
+.env
+Api.env
+generated/
+uploads/
+__pycache__/
+*.pyc
+*.pyo

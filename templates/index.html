@@ -1,820 +1,919 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Job Tailor AI — Resume Builder</title>
-  <style>
-    /* ── Reset & base ──────────────────────────────────────────────── */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root {
-      --bg:       #0f1117;
-      --surface:  #1a1d27;
-      --card:     #22263a;
-      --border:   #2e3350;
-      --accent:   #4f7ef8;
-      --accent2:  #7c5cbf;
-      --green:    #22c55e;
-      --red:      #ef4444;
-      --yellow:   #f59e0b;
-      --text:     #e2e8f0;
-      --muted:    #94a3b8;
-      --radius:   10px;
-      --shadow:   0 4px 20px rgba(0,0,0,.4);
-    }
-    html, body { height: 100%; background: var(--bg); color: var(--text);
-                 font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job Tailor AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
+<style>
+/* ── Base ──────────────────────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --ink:#0d0f1a;--ink2:#3f4761;--ink3:#8892b0;
+  --paper:#f7f8fc;--card:#ffffff;--border:#e4e7f0;
+  --sidebar:#13152b;--side2:#1c1f38;--side3:#252944;
+  --side-text:#c8cde6;--side-muted:#6b7399;--side-border:rgba(255,255,255,.07);
+  --accent:#5b73f5;--accent2:#7c5cf5;--accent3:#a78bfa;
+  --green:#22c55e;--green-bg:rgba(34,197,94,.1);
+  --red:#ef4444;--red-bg:rgba(239,68,68,.08);
+  --amber:#f59e0b;
+  --glow:rgba(91,115,245,.2);
+  --r:12px;--r-sm:8px;--r-xs:6px;
+  --sh:0 1px 3px rgba(0,0,0,.06),0 4px 20px rgba(0,0,0,.05);
+  --sh-hover:0 4px 16px rgba(0,0,0,.1),0 16px 40px rgba(0,0,0,.08);
+  --sh-xl:0 8px 32px rgba(91,115,245,.25);
+  --sidebar-w:380px;
+}
+html,body{height:100%;background:var(--paper);color:var(--ink);
+  font-family:'Inter',system-ui,sans-serif;font-size:14px;line-height:1.55;
+  -webkit-font-smoothing:antialiased}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-thumb{background:rgba(0,0,0,.12);border-radius:99px}
+::placeholder{color:var(--ink3)}
 
-    /* ── Scrollbar ─────────────────────────────────────────────────── */
-    ::-webkit-scrollbar { width: 6px; }
-    ::-webkit-scrollbar-track { background: var(--surface); }
-    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+/* ── App shell ─────────────────────────────────────────────────────────────── */
+.shell{display:grid;grid-template-columns:var(--sidebar-w) 1fr;height:100vh;overflow:hidden}
 
-    /* ── Layout ────────────────────────────────────────────────────── */
-    .app-wrap {
-      display: grid;
-      grid-template-rows: 56px 1fr;
-      grid-template-columns: 360px 1fr;
-      height: 100vh;
-      overflow: hidden;
-    }
-    header {
-      grid-column: 1 / -1;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 24px;
-    }
-    header .logo {
-      font-size: 17px; font-weight: 700; letter-spacing: -.3px;
-      background: linear-gradient(135deg, var(--accent), var(--accent2));
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    }
-    header .status-pill {
-      display: flex; align-items: center; gap: 8px;
-      font-size: 12px; color: var(--muted);
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
-    .dot.off { background: var(--red); }
+/* ══ SIDEBAR ══════════════════════════════════════════════════════════════════ */
+.sidebar{
+  background:var(--sidebar);color:var(--side-text);
+  display:flex;flex-direction:column;overflow:hidden;
+  position:relative;
+}
+/* subtle radial glow top-left */
+.sidebar::before{
+  content:'';position:absolute;top:-60px;left:-80px;
+  width:260px;height:260px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,rgba(91,115,245,.14) 0%,transparent 70%);
+}
 
-    aside.panel {
-      background: var(--surface);
-      border-right: 1px solid var(--border);
-      overflow-y: auto;
-      padding: 20px;
-      display: flex; flex-direction: column; gap: 18px;
-    }
+/* header */
+.sb-top{
+  padding:20px 20px 16px;
+  border-bottom:1px solid var(--side-border);flex-shrink:0;
+}
+.brand{display:flex;align-items:center;gap:11px;margin-bottom:12px}
+.brand-icon{
+  width:36px;height:36px;border-radius:10px;flex-shrink:0;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:flex;align-items:center;justify-content:center;
+  font-size:17px;box-shadow:0 4px 14px var(--glow);
+}
+.brand-name{font-size:16px;font-weight:700;color:#fff;letter-spacing:-.3px}
+.brand-sub{font-size:11px;color:var(--side-muted);margin-top:1px}
+.ai-pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:5px 11px;border-radius:99px;font-size:11px;font-weight:600;
+  background:var(--green-bg);color:var(--green);letter-spacing:.2px;
+}
+.ai-pill.off{background:var(--red-bg);color:var(--red)}
+.ai-dot{width:6px;height:6px;border-radius:50%;background:currentColor;
+  animation:pulse 2s ease-in-out infinite}
+.ai-pill.off .ai-dot{animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
 
-    main.preview {
-      overflow-y: auto;
-      padding: 20px;
-      display: flex; flex-direction: column; gap: 18px;
-    }
+/* steps */
+.sb-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
 
-    /* ── Cards ─────────────────────────────────────────────────────── */
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px;
-    }
-    .card-title {
-      font-size: 11px; font-weight: 700; letter-spacing: .8px;
-      text-transform: uppercase; color: var(--muted); margin-bottom: 12px;
-    }
+.step{border-radius:var(--r-sm);border:1px solid var(--side-border);overflow:hidden}
+.step.done{border-color:rgba(34,197,94,.25)}
+.step-hd{
+  display:flex;align-items:center;gap:10px;padding:11px 13px;
+  user-select:none;cursor:default;
+}
+.step-n{
+  width:22px;height:22px;border-radius:50%;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  font-size:10px;font-weight:700;color:var(--side-muted);
+  background:rgba(255,255,255,.07);transition:all .25s;
+}
+.step.done .step-n{background:var(--green);color:#fff;font-size:12px}
+.step-title{font-size:12px;font-weight:600;color:var(--side-text)}
+.step-bd{padding:0 13px 13px}
 
-    /* ── Form elements ─────────────────────────────────────────────── */
-    label { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: block; }
-    input[type="text"], input[type="url"], textarea, select {
-      width: 100%; background: var(--bg); color: var(--text);
-      border: 1px solid var(--border); border-radius: 7px;
-      padding: 9px 12px; font-size: 13px; font-family: inherit;
-      resize: vertical; outline: none; transition: border .2s;
-    }
-    input:focus, textarea:focus { border-color: var(--accent); }
-    textarea { min-height: 100px; }
+/* form inside sidebar */
+.lbl{font-size:11px;font-weight:500;color:var(--side-muted);
+  margin-bottom:5px;display:block}
+.sb-input,.sb-ta{
+  width:100%;background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.09);border-radius:var(--r-xs);
+  color:var(--side-text);font-family:inherit;font-size:12.5px;
+  padding:8px 11px;outline:none;resize:vertical;
+  transition:border-color .18s,background .18s;
+}
+.sb-ta{min-height:88px}
+.sb-input:focus,.sb-ta:focus{
+  border-color:rgba(91,115,245,.6);
+  background:rgba(255,255,255,.08);
+}
 
-    /* ── Upload zones ──────────────────────────────────────────────── */
-    .upload-zone {
-      border: 2px dashed var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-      text-align: center;
-      cursor: pointer;
-      transition: border-color .2s, background .2s;
-      position: relative;
-    }
-    .upload-zone:hover, .upload-zone.drag-over {
-      border-color: var(--accent); background: rgba(79,126,248,.06);
-    }
-    .upload-zone input[type="file"] {
-      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%;
-    }
-    .upload-zone .icon { font-size: 22px; margin-bottom: 4px; }
-    .upload-zone .up-label { font-size: 12px; color: var(--muted); }
-    .upload-zone .up-name {
-      font-size: 12px; color: var(--green); font-weight: 600; margin-top: 4px;
-    }
+/* upload */
+.up-zone{
+  border:1.5px dashed rgba(255,255,255,.12);border-radius:var(--r-xs);
+  padding:11px;text-align:center;cursor:pointer;position:relative;
+  transition:border-color .18s,background .18s;
+}
+.up-zone:hover,.up-zone.drag{border-color:var(--accent);background:rgba(91,115,245,.06)}
+.up-zone input[type=file]{
+  position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;
+}
+.up-icon{font-size:18px;margin-bottom:2px}
+.up-hint{font-size:11px;color:var(--side-muted)}
+.up-name{font-size:11px;color:var(--green);font-weight:600;margin-top:3px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-    /* ── Photo preview ─────────────────────────────────────────────── */
-    .photo-row { display: flex; gap: 12px; align-items: flex-start; }
-    .photo-preview {
-      width: 64px; height: 80px; border-radius: 6px;
-      object-fit: cover; border: 2px solid var(--border);
-      flex-shrink: 0; background: var(--bg);
-    }
-    .photo-preview.empty {
-      display: flex; align-items: center; justify-content: center;
-      font-size: 24px; color: var(--border);
-    }
+/* photo */
+.photo-row{display:flex;gap:10px;align-items:flex-start}
+.photo-thumb{
+  width:56px;height:70px;border-radius:var(--r-xs);flex-shrink:0;
+  border:1.5px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);
+  display:flex;align-items:center;justify-content:center;font-size:20px;overflow:hidden;
+}
+.photo-thumb img{width:100%;height:100%;object-fit:cover}
 
-    /* ── Buttons ───────────────────────────────────────────────────── */
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center;
-      gap: 6px; padding: 10px 18px; border-radius: 8px;
-      font-size: 13px; font-weight: 600; cursor: pointer;
-      border: none; transition: opacity .15s, transform .1s;
-    }
-    .btn:hover { opacity: .88; }
-    .btn:active { transform: scale(.97); }
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent), var(--accent2));
-      color: #fff; width: 100%;
-    }
-    .btn-secondary {
-      background: var(--surface); color: var(--text);
-      border: 1px solid var(--border); width: 100%;
-    }
-    .btn-success {
-      background: var(--green); color: #fff;
-    }
-    .btn-sm {
-      padding: 7px 12px; font-size: 12px;
-    }
-    .btn:disabled { opacity: .4; cursor: not-allowed; }
+/* generate button */
+.sb-foot{padding:14px;flex-shrink:0;border-top:1px solid var(--side-border)}
+.gen{
+  width:100%;padding:13px;border-radius:var(--r-sm);border:none;cursor:pointer;
+  background:linear-gradient(135deg,var(--accent) 0%,var(--accent2) 100%);
+  color:#fff;font-size:14px;font-weight:700;letter-spacing:.15px;
+  position:relative;overflow:hidden;
+  box-shadow:0 4px 18px var(--glow);
+  transition:opacity .15s,transform .12s,box-shadow .2s;
+}
+.gen::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(255,255,255,.13),transparent);
+  pointer-events:none;
+}
+.gen:hover{box-shadow:0 6px 24px var(--glow);transform:translateY(-1px)}
+.gen:active{transform:scale(.98)}
+.gen:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+.gen-inner{display:flex;align-items:center;justify-content:center;gap:8px}
+.gen-spinner{
+  display:none;width:15px;height:15px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.25);border-top-color:#fff;
+  animation:spin .55s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.gen.busy .gen-spinner{display:block}
+.gen.busy .gen-label{opacity:.7}
 
-    /* ── Loading spinner ───────────────────────────────────────────── */
-    .spinner {
-      width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.3);
-      border-top-color: #fff; border-radius: 50%;
-      animation: spin .6s linear infinite; display: none;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .loading .spinner { display: inline-block; }
-    .loading .btn-text { display: none; }
+.sid-bar{font-size:10px;color:var(--side-muted);text-align:center;margin-bottom:8px}
 
-    /* ── ATS Score dashboard ───────────────────────────────────────── */
-    .ats-row {
-      display: grid; grid-template-columns: 160px 1fr; gap: 16px;
-      align-items: start;
-    }
-    .score-ring-wrap {
-      display: flex; flex-direction: column; align-items: center; gap: 6px;
-    }
-    .score-ring {
-      position: relative; width: 130px; height: 130px;
-    }
-    .score-ring svg { transform: rotate(-90deg); }
-    .score-ring .score-num {
-      position: absolute; inset: 0;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-    }
-    .score-num .val {
-      font-size: 32px; font-weight: 800; color: var(--text);
-    }
-    .score-num .grade {
-      font-size: 13px; color: var(--muted); margin-top: -2px;
-    }
-    .score-label {
-      font-size: 11px; color: var(--muted); text-align: center;
-    }
-    .kw-cols {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-    }
-    .kw-section h4 {
-      font-size: 11px; font-weight: 700; text-transform: uppercase;
-      letter-spacing: .6px; margin-bottom: 8px;
-    }
-    .kw-section.matched h4 { color: var(--green); }
-    .kw-section.missing  h4 { color: var(--red); }
-    .kw-list {
-      display: flex; flex-wrap: wrap; gap: 5px;
-      max-height: 120px; overflow-y: auto;
-    }
-    .kw-pill {
-      font-size: 11px; padding: 2px 8px; border-radius: 20px;
-      font-weight: 500;
-    }
-    .kw-pill.matched { background: rgba(34,197,94,.15); color: var(--green); }
-    .kw-pill.missing  { background: rgba(239,68,68,.12); color: var(--red); }
-    .ats-placeholder {
-      text-align: center; color: var(--muted); font-size: 13px; padding: 20px 0;
-    }
-    .score-bar-wrap { margin-top: 6px; }
-    .score-bar {
-      height: 6px; background: var(--border); border-radius: 3px; overflow: hidden;
-    }
-    .score-bar-fill {
-      height: 100%; border-radius: 3px;
-      background: linear-gradient(90deg, var(--accent), var(--green));
-      transition: width .8s ease;
-    }
+/* ══ MAIN ══════════════════════════════════════════════════════════════════════ */
+.main{overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:18px}
 
-    /* ── Tab bar ───────────────────────────────────────────────────── */
-    .tab-bar {
-      display: flex; gap: 4px;
-      background: var(--card); border-radius: var(--radius);
-      padding: 4px; flex-wrap: wrap;
-    }
-    .tab-btn {
-      flex: 1; min-width: 100px; padding: 8px 12px; border-radius: 7px;
-      font-size: 12px; font-weight: 600; cursor: pointer;
-      border: none; background: transparent; color: var(--muted);
-      transition: background .15s, color .15s;
-    }
-    .tab-btn.active {
-      background: var(--accent); color: #fff;
-    }
-    .tab-btn:hover:not(.active) { background: var(--border); color: var(--text); }
+/* card */
+.card{
+  background:var(--card);border-radius:var(--r);
+  box-shadow:var(--sh);border:1px solid var(--border);
+  transition:box-shadow .2s;
+}
+.card:hover{box-shadow:var(--sh-hover)}
+.card-h{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:16px 20px 12px;border-bottom:1px solid var(--border);
+}
+.card-title{font-size:12px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.6px;color:var(--ink2)}
+.card-body{padding:18px 20px}
 
-    /* ── PDF frame ─────────────────────────────────────────────────── */
-    .pdf-frame-wrap {
-      border-radius: var(--radius); overflow: hidden;
-      border: 1px solid var(--border);
-      background: var(--card);
-      flex: 1;
-    }
-    #pdf-frame {
-      width: 100%; height: 600px; border: none;
-      background: #fff;
-    }
-    .pdf-placeholder {
-      height: 600px; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 10px;
-      color: var(--muted);
-    }
-    .pdf-placeholder .big-icon { font-size: 48px; opacity: .3; }
+/* status banner – shown while generating */
+.status-banner{
+  display:none;
+  background:linear-gradient(90deg,rgba(91,115,245,.06),rgba(124,92,245,.06));
+  border:1px solid rgba(91,115,245,.18);border-radius:var(--r);
+  padding:12px 16px;
+  align-items:center;gap:10px;font-size:13px;color:var(--ink2);
+}
+.status-banner.show{display:flex}
+.status-spinner{
+  width:16px;height:16px;border-radius:50%;flex-shrink:0;
+  border:2px solid rgba(91,115,245,.25);border-top-color:var(--accent);
+  animation:spin .55s linear infinite;
+}
+.status-msg{flex:1}
+.status-step{font-size:11px;color:var(--ink3);margin-top:2px}
 
-    /* ── Download grid ─────────────────────────────────────────────── */
-    .dl-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-    }
-    .dl-btn {
-      display: flex; align-items: center; gap: 8px;
-      padding: 10px 14px; border-radius: 8px;
-      background: var(--bg); border: 1px solid var(--border);
-      color: var(--text); cursor: pointer; font-size: 12px;
-      font-weight: 600; text-decoration: none;
-      transition: border-color .15s, background .15s;
-    }
-    .dl-btn:hover { border-color: var(--accent); background: rgba(79,126,248,.06); }
-    .dl-btn .flag { font-size: 16px; }
-    .dl-btn .type { color: var(--muted); font-weight: 400; }
-    .dl-btn:disabled { opacity: .35; cursor: not-allowed; pointer-events: none; }
+/* ── ATS ───────────────────────────────────────────────────────────────────── */
+.ats-empty{
+  text-align:center;padding:28px 20px;color:var(--ink3);
+}
+.ats-empty-icon{font-size:42px;opacity:.25;margin-bottom:10px}
+.ats-empty p{font-size:13px;font-weight:500;color:var(--ink2)}
+.ats-empty small{font-size:12px}
 
-    /* ── Feedback section ──────────────────────────────────────────── */
-    .feedback-wrap { display: flex; flex-direction: column; gap: 10px; }
-    #feedback-text { min-height: 80px; }
+.ats-wrap{display:grid;grid-template-columns:160px 1fr;gap:20px;align-items:start}
 
-    /* ── Toast ─────────────────────────────────────────────────────── */
-    #toast {
-      position: fixed; bottom: 24px; right: 24px; z-index: 9999;
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 10px; padding: 12px 18px; font-size: 13px;
-      box-shadow: var(--shadow); opacity: 0;
-      transition: opacity .3s, transform .3s;
-      transform: translateY(10px);
-      max-width: 320px;
-    }
-    #toast.show { opacity: 1; transform: translateY(0); }
-    #toast.ok   { border-left: 3px solid var(--green); }
-    #toast.err  { border-left: 3px solid var(--red); }
-    #toast.info { border-left: 3px solid var(--accent); }
+/* ring */
+.ring-wrap{display:flex;flex-direction:column;align-items:center;gap:6px}
+.ring{position:relative;width:150px;height:150px}
+.ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.ring-center{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+}
+.ring-score{font-size:40px;font-weight:800;color:var(--ink);line-height:1}
+.ring-grade{font-size:13px;font-weight:600;color:var(--ink3);margin-top:2px}
+.ring-track{width:135px;height:5px;background:var(--border);border-radius:99px;overflow:hidden}
+.ring-fill{height:100%;border-radius:99px;
+  background:linear-gradient(90deg,var(--accent),var(--green));
+  transition:width 1.1s cubic-bezier(.4,0,.2,1)}
+.ring-meta{font-size:11px;color:var(--ink3)}
 
-    /* ── Progress bar (top) ────────────────────────────────────────── */
-    #progress-bar {
-      position: fixed; top: 0; left: 0; height: 3px;
-      background: linear-gradient(90deg, var(--accent), var(--accent2));
-      width: 0; transition: width .3s; z-index: 99999;
-    }
+/* keywords */
+.kw-panel{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.kw-col h4{font-size:10px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.5px;margin-bottom:8px}
+.kw-col.ok h4{color:var(--green)}
+.kw-col.miss h4{color:var(--red)}
+.kw-tags{display:flex;flex-wrap:wrap;gap:4px;max-height:110px;overflow-y:auto}
+.tag{
+  font-size:11px;font-weight:500;padding:3px 9px;border-radius:99px;
+  transition:transform .1s;cursor:default;
+}
+.tag:hover{transform:scale(1.05)}
+.tag.ok{background:var(--green-bg);color:#16a34a}
+.tag.miss{background:var(--red-bg);color:#dc2626}
 
-    /* ── Misc ──────────────────────────────────────────────────────── */
-    .tag {
-      display: inline-block; font-size: 10px; font-weight: 700;
-      padding: 2px 7px; border-radius: 20px;
-      background: rgba(79,126,248,.2); color: var(--accent);
-      letter-spacing: .5px; text-transform: uppercase;
-    }
-    .tag.claude { background: rgba(124,92,191,.2); color: var(--accent2); }
-    hr.divider { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
-    .text-muted { color: var(--muted); }
-    .text-sm    { font-size: 12px; }
-    .mt-1 { margin-top: 8px; }
-    .mt-2 { margin-top: 16px; }
-    .gap-row { display: flex; gap: 8px; }
-  </style>
+/* ── Tabs + preview ────────────────────────────────────────────────────────── */
+.tabs{display:flex;gap:2px;padding:4px;background:var(--paper);border-radius:var(--r-xs)}
+.tab{
+  flex:1;padding:8px 6px;border-radius:6px;border:none;background:none;
+  font-size:12px;font-weight:600;color:var(--ink2);cursor:pointer;
+  transition:background .15s,color .15s,box-shadow .15s;
+}
+.tab.on{background:var(--card);color:var(--accent);
+  box-shadow:0 1px 5px rgba(0,0,0,.09)}
+.tab:hover:not(.on){background:rgba(255,255,255,.7);color:var(--ink)}
+
+.pdf-wrap{
+  border-radius:var(--r-xs);overflow:hidden;
+  border:1px solid var(--border);background:#dde1ea;
+  margin-top:12px;
+}
+.pdf-ph{
+  height:560px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:8px;color:var(--ink3);
+}
+.pdf-ph .ph-icon{font-size:52px;opacity:.18}
+.pdf-ph p{font-size:13px;font-weight:500;color:var(--ink2)}
+.pdf-ph small{font-size:11px}
+#pdf-frame{width:100%;height:560px;border:none;display:none}
+
+/* ── Downloads ─────────────────────────────────────────────────────────────── */
+.dl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dl{
+  display:flex;align-items:center;gap:12px;
+  padding:14px;border-radius:var(--r-sm);
+  border:1.5px solid var(--border);background:var(--card);
+  text-decoration:none;color:var(--ink);cursor:pointer;
+  transition:border-color .18s,box-shadow .18s,transform .12s;
+}
+.dl:hover{
+  border-color:var(--accent);
+  box-shadow:0 4px 18px var(--glow);
+  transform:translateY(-2px);
+}
+.dl[aria-disabled=true]{opacity:.35;pointer-events:none}
+.dl-flag{font-size:22px;flex-shrink:0}
+.dl-info strong{font-size:13px;font-weight:600;display:block}
+.dl-info span{font-size:11px;color:var(--ink3)}
+.dl-arr{margin-left:auto;color:var(--ink3);font-size:18px;
+  transition:transform .18s,color .18s}
+.dl:hover .dl-arr{transform:translateX(3px);color:var(--accent)}
+
+/* ── Revise ────────────────────────────────────────────────────────────────── */
+.rev-ta{
+  width:100%;border:1.5px solid var(--border);border-radius:var(--r-sm);
+  padding:10px 12px;font-family:inherit;font-size:13px;
+  color:var(--ink);resize:vertical;outline:none;min-height:80px;
+  transition:border-color .18s;background:var(--card);
+}
+.rev-ta:focus{border-color:var(--accent)}
+.rev-btn{
+  width:100%;margin-top:10px;padding:11px;border-radius:var(--r-sm);
+  border:1.5px solid var(--accent);background:none;color:var(--accent);
+  font-size:13px;font-weight:600;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  transition:background .15s,color .15s,transform .12s;
+}
+.rev-btn:hover{background:var(--accent);color:#fff}
+.rev-btn:active{transform:scale(.98)}
+.rev-btn:disabled{opacity:.35;cursor:not-allowed;pointer-events:none}
+.rev-btn .rs{
+  display:none;width:14px;height:14px;border-radius:50%;
+  border:2px solid rgba(91,115,245,.3);border-top-color:var(--accent);
+  animation:spin .55s linear infinite;
+}
+.rev-btn.busy{pointer-events:none}
+.rev-btn.busy .rs{display:block}
+.rev-btn.busy:hover{background:none;color:var(--accent)}
+.rev-log{margin-top:14px;display:none}
+.rev-item{
+  padding:9px 12px;border-radius:var(--r-xs);
+  background:var(--paper);border:1px solid var(--border);
+  margin-bottom:6px;font-size:12px;color:var(--ink2);
+}
+.rev-item strong{color:var(--ink);display:block;margin-bottom:2px}
+
+/* ── Toast ─────────────────────────────────────────────────────────────────── */
+#toast{
+  position:fixed;bottom:24px;right:24px;z-index:9999;
+  padding:12px 18px;border-radius:var(--r-sm);font-size:13px;font-weight:500;
+  box-shadow:0 8px 30px rgba(0,0,0,.18);
+  opacity:0;transform:translateY(10px);pointer-events:none;
+  transition:opacity .22s,transform .22s;max-width:320px;color:#fff;
+  background:var(--ink);
+}
+#toast.show{opacity:1;transform:translateY(0)}
+#toast.ok{background:#16a34a}
+#toast.err{background:#dc2626}
+#toast.info{background:var(--accent)}
+
+/* ── Progress bar ──────────────────────────────────────────────────────────── */
+#npg{
+  position:fixed;top:0;left:0;height:3px;width:0;z-index:99999;
+  background:linear-gradient(90deg,var(--accent),var(--accent3));
+  border-radius:0 2px 2px 0;
+  transition:width .3s ease,opacity .4s ease;
+  box-shadow:0 0 8px rgba(91,115,245,.5);
+}
+
+/* ── Badges ────────────────────────────────────────────────────────────────── */
+.badge{
+  display:inline-block;font-size:10px;font-weight:700;
+  padding:2px 8px;border-radius:99px;text-transform:uppercase;letter-spacing:.4px;
+}
+.badge-blue{background:rgba(91,115,245,.1);color:var(--accent)}
+.badge-green{background:var(--green-bg);color:#16a34a}
+</style>
 </head>
 <body>
-
-<div id="progress-bar"></div>
+<div id="npg"></div>
 <div id="toast"></div>
 
-<div class="app-wrap">
+<div class="shell">
 
-  <!-- ══ HEADER ══════════════════════════════════════════════════════════ -->
-  <header>
-    <span class="logo">✦ Job Tailor AI</span>
-    <div class="status-pill">
-      <span id="claude-dot" class="dot {% if not claude_available %}off{% endif %}"></span>
-      <span id="claude-label">
-        {% if claude_available %}Claude tailoring active{% else %}Rule-based mode (set ANTHROPIC_API_KEY for AI tailoring){% endif %}
-      </span>
-      &nbsp;|&nbsp;
-      <span id="session-label" class="text-muted">No session</span>
+<!-- ══════════════════ SIDEBAR ════════════════════════════════════════════════ -->
+<aside class="sidebar">
+  <div class="sb-top">
+    <div class="brand">
+      <div class="brand-icon">✦</div>
+      <div>
+        <div class="brand-name">Job Tailor AI</div>
+        <div class="brand-sub">Intelligent Resume Builder</div>
+      </div>
     </div>
-  </header>
+    <div id="ai-pill" class="ai-pill{% if not claude_available %} off{% endif %}">
+      <div class="ai-dot"></div>
+      <span id="ai-label">{% if claude_available %}Claude AI active{% else %}Rule-based mode{% endif %}</span>
+    </div>
+  </div>
 
-  <!-- ══ LEFT PANEL — INPUTS ═════════════════════════════════════════════ -->
-  <aside class="panel">
+  <div class="sb-body">
 
-    <!-- 1. Photo upload -->
-    <div class="card">
-      <div class="card-title">1 · Your Photo</div>
-      <div class="photo-row">
-        <div id="photo-thumb" class="photo-preview empty">📷</div>
-        <div style="flex:1">
-          <div class="upload-zone" id="photo-zone">
-            <input type="file" id="photo-input" accept="image/*">
-            <div class="icon">🖼️</div>
-            <div class="up-label">Drop photo or click</div>
-            <div class="up-name" id="photo-name"></div>
+    <!-- 1 Photo -->
+    <div class="step" id="s1">
+      <div class="step-hd"><div class="step-n" id="n1">1</div><div class="step-title">Your Photo</div></div>
+      <div class="step-bd">
+        <div class="photo-row">
+          <div class="photo-thumb" id="thumb">📷</div>
+          <div style="flex:1;min-width:0">
+            <div class="up-zone" id="pz">
+              <input type="file" id="pi" accept="image/*">
+              <div class="up-icon">🖼</div>
+              <div class="up-hint">Drop or click — JPG / PNG</div>
+              <div class="up-name" id="pn"></div>
+            </div>
+            <div style="font-size:11px;color:var(--side-muted);margin-top:6px;line-height:1.55">
+              Placed in both EN and DE resume.<br>No lines will cross it.
+            </div>
           </div>
-          <p class="text-sm text-muted mt-1" style="line-height:1.5">
-            Used in both EN &amp; DE resume.<br>JPG/PNG recommended.
-          </p>
         </div>
       </div>
     </div>
 
-    <!-- 2. Existing resume upload -->
-    <div class="card">
-      <div class="card-title">2 · Upload Existing Resume (optional)</div>
-      <div class="upload-zone" id="resume-zone">
-        <input type="file" id="resume-input" accept=".pdf">
-        <div class="icon">📄</div>
-        <div class="up-label">Drop PDF for ATS pre-score</div>
-        <div class="up-name" id="resume-name"></div>
+    <!-- 2 Existing resume -->
+    <div class="step" id="s2">
+      <div class="step-hd"><div class="step-n" id="n2">2</div><div class="step-title">Upload Resume PDF (optional)</div></div>
+      <div class="step-bd">
+        <div class="up-zone" id="rz">
+          <input type="file" id="ri" accept=".pdf">
+          <div class="up-icon">📄</div>
+          <div class="up-hint">Used for ATS pre-scoring</div>
+          <div class="up-name" id="rn"></div>
+        </div>
       </div>
     </div>
 
-    <!-- 3. Job description -->
-    <div class="card">
-      <div class="card-title">3 · Job Description</div>
-      <label>Paste the full JD here</label>
-      <textarea id="jd-text" placeholder="Paste the job description…  The more complete, the better the ATS score."></textarea>
-      <div class="mt-1">
-        <label>Or enter the job posting URL</label>
-        <input type="url" id="jd-url" placeholder="https://…">
+    <!-- 3 JD -->
+    <div class="step" id="s3">
+      <div class="step-hd"><div class="step-n" id="n3">3</div><div class="step-title">Job Description</div></div>
+      <div class="step-bd" style="display:flex;flex-direction:column;gap:7px">
+        <label class="lbl">Paste full JD — the more complete, the better</label>
+        <textarea class="sb-ta" id="jd" placeholder="Paste job description here…"></textarea>
+        <label class="lbl">Or enter the URL</label>
+        <input class="sb-input" type="url" id="jdurl" placeholder="https://…">
       </div>
     </div>
 
-    <!-- 4. Specific modifications -->
-    <div class="card">
-      <div class="card-title">4 · Specific Modifications</div>
-      <label>Any specific changes you want</label>
-      <textarea id="mods-text" placeholder="e.g. Emphasise OpenFOAM more. Mention the SAE BAJA project first. Adjust tone for a startup."></textarea>
+    <!-- 4 Modifications -->
+    <div class="step" id="s4">
+      <div class="step-hd"><div class="step-n" id="n4">4</div><div class="step-title">Specific Changes</div></div>
+      <div class="step-bd">
+        <label class="lbl">Tell Claude what to emphasise or change</label>
+        <textarea class="sb-ta" id="mods" placeholder="e.g. Lead with OpenFOAM. Cut SAE BAJA. Tone this down for a hardware role."></textarea>
+      </div>
     </div>
 
-    <!-- Generate button -->
-    <button class="btn btn-primary" id="btn-generate">
-      <span class="spinner"></span>
-      <span class="btn-text">⚡ Generate Tailored Resume</span>
+  </div><!-- /sb-body -->
+
+  <div class="sb-foot">
+    <div class="sid-bar" id="sid-bar">No active session</div>
+    <button class="gen" id="gen-btn">
+      <div class="gen-inner">
+        <div class="gen-spinner"></div>
+        <span class="gen-label">⚡ Generate Tailored Resume</span>
+      </div>
     </button>
+  </div>
+</aside>
 
-  </aside>
+<!-- ══════════════════ MAIN ════════════════════════════════════════════════════ -->
+<main class="main">
 
-  <!-- ══ MAIN — PREVIEW & RESULTS ════════════════════════════════════════ -->
-  <main class="preview">
+  <!-- Status banner (visible while Claude is working) -->
+  <div class="status-banner" id="status-banner">
+    <div class="status-spinner"></div>
+    <div>
+      <div class="status-msg" id="status-msg">Generating your resume…</div>
+      <div class="status-step" id="status-step">This can take 20–40 seconds when Claude AI is active</div>
+    </div>
+  </div>
 
-    <!-- ATS Score Dashboard -->
-    <div class="card" id="ats-card">
-      <div class="card-title">
-        ATS Score
-        <span id="ats-badge" style="display:none" class="tag">Live</span>
+  <!-- ATS Score -->
+  <div class="card">
+    <div class="card-h">
+      <div class="card-title">ATS Score</div>
+      <span class="badge badge-blue" id="ats-badge" style="display:none">Live</span>
+    </div>
+    <div class="card-body">
+      <!-- empty -->
+      <div id="ats-empty" class="ats-empty">
+        <div class="ats-empty-icon">📊</div>
+        <p>Paste a job description to see your keyword match</p>
+        <small>Score updates live as you type — no need to generate first</small>
       </div>
-      <div id="ats-placeholder" class="ats-placeholder">
-        <div>📊 Generate a resume to see your ATS score</div>
-        <div class="text-sm text-muted">Keyword match against the job description</div>
-      </div>
-      <div id="ats-content" style="display:none">
-        <div class="ats-row">
-          <!-- Circular score ring -->
-          <div class="score-ring-wrap">
-            <div class="score-ring">
-              <svg width="130" height="130" viewBox="0 0 130 130">
-                <circle cx="65" cy="65" r="55"
-                  fill="none" stroke="#2e3350" stroke-width="12"/>
-                <circle id="ring-fill" cx="65" cy="65" r="55"
-                  fill="none" stroke="url(#ringGrad)" stroke-width="12"
+      <!-- filled -->
+      <div id="ats-filled" style="display:none">
+        <div class="ats-wrap">
+          <!-- ring -->
+          <div class="ring-wrap">
+            <div class="ring">
+              <svg viewBox="0 0 150 150" width="150" height="150">
+                <circle cx="75" cy="75" r="62" fill="none" stroke="#e4e7f0" stroke-width="10"/>
+                <circle id="ring-arc" cx="75" cy="75" r="62"
+                  fill="none" stroke="url(#grad)" stroke-width="10"
                   stroke-linecap="round"
-                  stroke-dasharray="345.4"
-                  stroke-dashoffset="345.4"
-                  style="transition: stroke-dashoffset 1s ease"/>
+                  stroke-dasharray="389.6"
+                  stroke-dashoffset="389.6"
+                  style="transition:stroke-dashoffset 1.1s cubic-bezier(.4,0,.2,1)"/>
                 <defs>
-                  <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%"   stop-color="#4f7ef8"/>
+                  <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#5b73f5"/>
                     <stop offset="100%" stop-color="#22c55e"/>
                   </linearGradient>
                 </defs>
               </svg>
-              <div class="score-num">
-                <span class="val" id="score-val">--</span>
-                <span class="grade" id="score-grade"></span>
+              <div class="ring-center">
+                <div class="ring-score" id="r-score">0</div>
+                <div class="ring-grade" id="r-grade"></div>
               </div>
             </div>
-            <div class="score-label text-muted">/ 100</div>
-            <div class="score-bar-wrap" style="width:100%">
-              <div class="score-bar">
-                <div class="score-bar-fill" id="score-bar-fill" style="width:0%"></div>
-              </div>
+            <div class="ring-track">
+              <div class="ring-fill" id="r-bar" style="width:0%"></div>
             </div>
-            <div class="text-sm text-muted" id="score-summary" style="text-align:center"></div>
+            <div class="ring-meta" id="r-meta"></div>
           </div>
-
-          <!-- Keyword columns -->
-          <div class="kw-cols">
-            <div class="kw-section matched">
-              <h4>✓ Matched</h4>
-              <div class="kw-list" id="kw-matched"></div>
-            </div>
-            <div class="kw-section missing">
-              <h4>✗ Missing</h4>
-              <div class="kw-list" id="kw-missing"></div>
+          <!-- keywords -->
+          <div>
+            <div class="kw-panel">
+              <div class="kw-col ok">
+                <h4>✓ Matched keywords</h4>
+                <div class="kw-tags" id="kw-ok"></div>
+              </div>
+              <div class="kw-col miss">
+                <h4>✗ Missing keywords</h4>
+                <div class="kw-tags" id="kw-miss"></div>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </div>
+  </div>
 
-    <!-- Tab bar + PDF preview -->
-    <div class="card" id="preview-card">
+  <!-- Preview -->
+  <div class="card">
+    <div class="card-h">
       <div class="card-title">Preview</div>
-      <div class="tab-bar" id="tab-bar">
-        <button class="tab-btn active" data-doc="resume" data-lang="EN">📄 Resume EN</button>
-        <button class="tab-btn"        data-doc="resume" data-lang="DE">📄 Resume DE</button>
-        <button class="tab-btn"        data-doc="cl"     data-lang="EN">✉ Cover EN</button>
-        <button class="tab-btn"        data-doc="cl"     data-lang="DE">✉ Cover DE</button>
-      </div>
-      <div class="pdf-frame-wrap mt-1">
-        <div id="pdf-placeholder" class="pdf-placeholder">
-          <div class="big-icon">📑</div>
-          <div>Click <strong>Generate</strong> to build your resume</div>
-          <div class="text-sm text-muted">Preview will appear here</div>
-        </div>
-        <iframe id="pdf-frame" style="display:none" src="about:blank"></iframe>
+      <div class="tabs" id="tabs">
+        <button class="tab on" data-doc="resume" data-lang="EN">📄 Resume EN</button>
+        <button class="tab"    data-doc="resume" data-lang="DE">📄 Resume DE</button>
+        <button class="tab"    data-doc="cl"     data-lang="EN">✉ Cover EN</button>
+        <button class="tab"    data-doc="cl"     data-lang="DE">✉ Cover DE</button>
       </div>
     </div>
+    <div class="card-body" style="padding:16px 20px 20px">
+      <div class="pdf-wrap">
+        <div class="pdf-ph" id="pdf-ph">
+          <div class="ph-icon">📑</div>
+          <p>Click Generate to build your resume</p>
+          <small>All 4 documents appear here for preview</small>
+        </div>
+        <iframe id="pdf-frame" src="about:blank"></iframe>
+      </div>
+    </div>
+  </div>
 
-    <!-- Download section -->
-    <div class="card" id="download-card">
-      <div class="card-title">Download</div>
+  <!-- Downloads -->
+  <div class="card">
+    <div class="card-h"><div class="card-title">Download</div></div>
+    <div class="card-body">
       <div class="dl-grid">
-        <a class="dl-btn" id="dl-resume-en" href="#" onclick="return dlPdf('resume','EN')" disabled>
-          <span class="flag">🇬🇧</span>
-          <span><strong>Resume</strong> <span class="type">English</span></span>
+        <a class="dl" id="dl-re" href="#" onclick="return dlClick('resume','EN')" aria-disabled="true">
+          <span class="dl-flag">🇬🇧</span>
+          <div class="dl-info"><strong>Resume</strong><span>English PDF</span></div>
+          <span class="dl-arr">→</span>
         </a>
-        <a class="dl-btn" id="dl-resume-de" href="#" onclick="return dlPdf('resume','DE')" disabled>
-          <span class="flag">🇩🇪</span>
-          <span><strong>Lebenslauf</strong> <span class="type">Deutsch</span></span>
+        <a class="dl" id="dl-rd" href="#" onclick="return dlClick('resume','DE')" aria-disabled="true">
+          <span class="dl-flag">🇩🇪</span>
+          <div class="dl-info"><strong>Lebenslauf</strong><span>Deutsch PDF</span></div>
+          <span class="dl-arr">→</span>
         </a>
-        <a class="dl-btn" id="dl-cl-en" href="#" onclick="return dlPdf('cl','EN')" disabled>
-          <span class="flag">🇬🇧</span>
-          <span><strong>Cover Letter</strong> <span class="type">English</span></span>
+        <a class="dl" id="dl-ce" href="#" onclick="return dlClick('cl','EN')" aria-disabled="true">
+          <span class="dl-flag">🇬🇧</span>
+          <div class="dl-info"><strong>Cover Letter</strong><span>English PDF</span></div>
+          <span class="dl-arr">→</span>
         </a>
-        <a class="dl-btn" id="dl-cl-de" href="#" onclick="return dlPdf('cl','DE')" disabled>
-          <span class="flag">🇩🇪</span>
-          <span><strong>Anschreiben</strong> <span class="type">Deutsch</span></span>
+        <a class="dl" id="dl-cd" href="#" onclick="return dlClick('cl','DE')" aria-disabled="true">
+          <span class="dl-flag">🇩🇪</span>
+          <div class="dl-info"><strong>Anschreiben</strong><span>Deutsch PDF</span></div>
+          <span class="dl-arr">→</span>
         </a>
       </div>
     </div>
+  </div>
 
-    <!-- Feedback & revision -->
-    <div class="card" id="feedback-card">
-      <div class="card-title">Not Satisfied? Revise</div>
-      <div class="feedback-wrap">
-        <label>What should be changed?</label>
-        <textarea id="feedback-text"
-          placeholder="e.g. The summary is too generic — make it more specific to the role. Also add more focus on simulation experience in the projects."></textarea>
-        <button class="btn btn-secondary" id="btn-revise" disabled>
-          <span class="spinner"></span>
-          <span class="btn-text">🔄 Revise Resume</span>
-        </button>
-        <div id="revision-history" style="display:none">
-          <div class="card-title" style="margin-top:8px">Revision History</div>
-          <div id="rev-log" style="font-size:12px; color:var(--muted); line-height:1.8"></div>
-        </div>
-      </div>
+  <!-- Revise -->
+  <div class="card">
+    <div class="card-h">
+      <div class="card-title">Not happy? Revise</div>
+      <span class="badge badge-green" id="rev-count" style="display:none">0 revisions</span>
     </div>
+    <div class="card-body">
+      <textarea class="rev-ta" id="rev-ta"
+        placeholder="Describe what needs changing — e.g. 'The summary is too generic. Make it specific to vibroacoustics and lead with the OpenFOAM project.'"></textarea>
+      <button class="rev-btn" id="rev-btn" disabled>
+        <span class="rs"></span>
+        <span>🔄 Revise Resume</span>
+      </button>
+      <div class="rev-log" id="rev-log"></div>
+    </div>
+  </div>
 
-  </main>
-</div>
+</main>
+</div><!-- /shell -->
 
 <script>
-/* ═══════════════════════════════════════════════════════════════════════════
-   Job Tailor AI  –  Frontend
-   ═══════════════════════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════════════
+   Job Tailor AI — Frontend
+   All state is stored in module-level vars.
+   Every API call goes to Flask backend on same origin.
+═══════════════════════════════════════════════════════════════════ */
 
-let SID       = null;
-let ACTIVE_DOC  = 'resume';
-let ACTIVE_LANG = 'EN';
-let revCount  = 0;
+let SID  = null;
+let ADOC = 'resume';
+let ALANG = 'EN';
+let REVN  = 0;
 
-// ── Toast ─────────────────────────────────────────────────────────────────
-function toast(msg, type='info', dur=3500) {
-  const el = document.getElementById('toast');
+// ── Utilities ──────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+
+const npg = $('npg');
+function prog(p) {
+  npg.style.opacity = '1';
+  npg.style.width   = p + '%';
+  if (p >= 100) setTimeout(() => { npg.style.opacity = '0'; npg.style.width = '0'; }, 500);
+}
+
+let _toastT;
+function toast(msg, type = '', ms = 3500) {
+  const el = $('toast');
   el.textContent = msg;
-  el.className   = `show ${type}`;
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.className = '', dur);
+  el.className   = 'show ' + type;
+  clearTimeout(_toastT);
+  _toastT = setTimeout(() => el.className = '', ms);
 }
 
-// ── Progress bar ──────────────────────────────────────────────────────────
-function progress(pct) {
-  const bar = document.getElementById('progress-bar');
-  bar.style.width = pct + '%';
-  if (pct >= 100) setTimeout(() => bar.style.width = '0', 400);
+function status(msg, step = '') {
+  const b = $('status-banner');
+  b.classList.toggle('show', !!msg);
+  if (msg) {
+    $('status-msg').textContent  = msg;
+    $('status-step').textContent = step;
+  }
 }
 
-// ── Set loading state on a button ─────────────────────────────────────────
-function setLoading(btn, on) {
-  btn.disabled = on;
-  if (on) btn.classList.add('loading');
-  else    btn.classList.remove('loading');
+function markDone(n) {
+  const s = $('s' + n);
+  const nb = $('n' + n);
+  if (s) s.classList.add('done');
+  if (nb) nb.textContent = '✓';
 }
 
-// ── Upload zone drag & drop ───────────────────────────────────────────────
-function initDropZone(zoneId, inputId) {
-  const zone  = document.getElementById(zoneId);
-  const input = document.getElementById(inputId);
-  zone.addEventListener('dragover', e => {
-    e.preventDefault(); zone.classList.add('drag-over');
-  });
-  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
-  zone.addEventListener('drop', e => {
-    e.preventDefault(); zone.classList.remove('drag-over');
-    if (e.dataTransfer.files.length) {
-      input.files = e.dataTransfer.files;
-      input.dispatchEvent(new Event('change'));
+// ── Drop zones ─────────────────────────────────────────────────────
+function dropzone(zid, iid) {
+  const z = $(zid), inp = $(iid);
+  z.addEventListener('dragover',  e => { e.preventDefault(); z.classList.add('drag'); });
+  z.addEventListener('dragleave', () => z.classList.remove('drag'));
+  z.addEventListener('drop',      e => {
+    e.preventDefault(); z.classList.remove('drag');
+    if (e.dataTransfer.files[0]) {
+      inp.files = e.dataTransfer.files;
+      inp.dispatchEvent(new Event('change'));
     }
   });
 }
+dropzone('pz', 'pi');
+dropzone('rz', 'ri');
 
-// ── File upload helper ────────────────────────────────────────────────────
-async function uploadFile(field, file) {
+// ── Upload helper ──────────────────────────────────────────────────
+async function upload(field, file) {
   const fd = new FormData();
   if (SID) fd.append('sid', SID);
   fd.append(field, file);
-  const res = await fetch('/api/upload', { method: 'POST', body: fd });
+  const res  = await fetch('/api/upload', { method: 'POST', body: fd });
   const json = await res.json();
-  if (!SID && json.sid) {
-    SID = json.sid;
-    document.getElementById('session-label').textContent = 'Session: ' + SID.slice(0,8);
-  }
+  if (!SID && json.sid) setSID(json.sid);
   return json;
 }
 
-// ── Photo input ───────────────────────────────────────────────────────────
-document.getElementById('photo-input').addEventListener('change', async function() {
-  if (!this.files[0]) return;
-  const file = this.files[0];
-  document.getElementById('photo-name').textContent = file.name;
+function setSID(sid) {
+  SID = sid;
+  $('sid-bar').textContent = 'Session ' + sid.slice(0, 8).toUpperCase();
+}
 
-  // Show thumbnail immediately
-  const thumb = document.getElementById('photo-thumb');
+// ── Photo ──────────────────────────────────────────────────────────
+$('pi').addEventListener('change', async function () {
+  const f = this.files[0];
+  if (!f) return;
+  $('pn').textContent = f.name;
   const reader = new FileReader();
   reader.onload = e => {
-    thumb.className = 'photo-preview';
-    thumb.innerHTML = `<img src="${e.target.result}" style="width:100%;height:100%;object-fit:cover;border-radius:5px">`;
+    const th = $('thumb');
+    th.innerHTML = `<img src="${e.target.result}">`;
   };
-  reader.readAsDataURL(file);
-
-  // Upload
-  await uploadFile('photo', file);
+  reader.readAsDataURL(f);
+  await upload('photo', f);
+  markDone(1);
   toast('Photo uploaded', 'ok');
 });
-initDropZone('photo-zone', 'photo-input');
 
-// ── Resume PDF input ──────────────────────────────────────────────────────
-document.getElementById('resume-input').addEventListener('change', async function() {
-  if (!this.files[0]) return;
-  const file = this.files[0];
-  document.getElementById('resume-name').textContent = file.name;
-  const json = await uploadFile('resume', file);
-  if (json.resume_text_len > 0)
-    toast(`Resume parsed (${json.resume_text_len} chars). Score it with a JD.`, 'ok');
-  else
-    toast('Resume uploaded (text extraction unavailable — pip install pdfplumber)', 'info');
+// ── Resume upload ──────────────────────────────────────────────────
+$('ri').addEventListener('change', async function () {
+  const f = this.files[0];
+  if (!f) return;
+  $('rn').textContent = f.name;
+  const j = await upload('resume', f);
+  markDone(2);
+  toast(j.resume_text_len > 0
+    ? `Resume parsed — ${j.resume_text_len} chars extracted`
+    : 'Resume uploaded (text extraction unavailable)', 'ok');
 });
-initDropZone('resume-zone', 'resume-input');
 
-// ── Generate ──────────────────────────────────────────────────────────────
-document.getElementById('btn-generate').addEventListener('click', async () => {
-  const btn  = document.getElementById('btn-generate');
-  const jd   = document.getElementById('jd-text').value.trim();
-  const mods = document.getElementById('mods-text').value.trim();
+// ── ATS rendering ──────────────────────────────────────────────────
+function renderATS(d) {
+  if (!d || typeof d.score === 'undefined') return;
 
-  setLoading(btn, true);
-  progress(20);
+  $('ats-empty').style.display  = 'none';
+  $('ats-filled').style.display = 'block';
+  $('ats-badge').style.display  = 'inline-block';
 
-  try {
-    const res = await fetch('/api/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sid: SID, jd, modifications: mods })
+  const s = d.score || 0;
+
+  // Animate ring: C = 2π×62 ≈ 389.6
+  const arc    = $('ring-arc');
+  const offset = 389.6 * (1 - s / 100);
+  setTimeout(() => arc.style.strokeDashoffset = offset, 80);
+
+  // Colour by score
+  const clr = s >= 90 ? '#22c55e' : s >= 75 ? '#5b73f5' : s >= 60 ? '#f59e0b' : '#ef4444';
+  arc.style.stroke = clr;
+
+  $('r-score').textContent = s;
+  $('r-grade').textContent = d.grade || '';
+  $('r-bar').style.width   = s + '%';
+  $('r-meta').textContent  = `${d.match_count || 0} of ${d.total_keywords || 0} keywords matched`;
+
+  function pills(id, list, cls) {
+    const el = $(id);
+    el.innerHTML = '';
+    (list || []).slice(0, 22).forEach(k => {
+      const sp = document.createElement('span');
+      sp.className = 'tag ' + cls;
+      sp.textContent = k;
+      el.appendChild(sp);
     });
-    progress(70);
-    const json = await res.json();
-
-    if (json.error) { toast('Error: ' + json.error, 'err'); return; }
-
-    SID = json.sid;
-    document.getElementById('session-label').textContent = 'Session: ' + SID.slice(0,8);
-
-    progress(90);
-
-    // Update ATS
-    if (json.ats) renderATS(json.ats);
-
-    // Show PDF preview
-    showPDF(ACTIVE_DOC, ACTIVE_LANG);
-
-    // Enable downloads & revise
-    enableDownloads(true);
-    document.getElementById('btn-revise').disabled = false;
-
-    const mode = json.claude_used ? '(Claude-tailored)' : '(rule-based)';
-    toast(`Resume generated ${mode}`, 'ok');
-    progress(100);
-
-  } catch(e) {
-    toast('Request failed: ' + e.message, 'err');
-  } finally {
-    setLoading(btn, false);
+    if (!list || !list.length)
+      el.innerHTML = '<span style="font-size:11px;color:var(--ink3)">None</span>';
   }
+  pills('kw-ok',   d.matched, 'ok');
+  pills('kw-miss', d.missing, 'miss');
+}
+
+// ── Live ATS while typing JD ───────────────────────────────────────
+let _jdTimer;
+$('jd').addEventListener('input', () => {
+  clearTimeout(_jdTimer);
+  _jdTimer = setTimeout(async () => {
+    const jd = $('jd').value.trim();
+    if (jd.length < 60) return;
+    markDone(3);
+    try {
+      const r = await fetch('/api/score', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: SID, jd }),
+      });
+      const j = await r.json();
+      if (j.score !== undefined) renderATS(j);
+    } catch (e) { /* silent */ }
+  }, 900);
 });
 
-// ── Tab switching ─────────────────────────────────────────────────────────
-document.getElementById('tab-bar').addEventListener('click', e => {
-  const btn = e.target.closest('.tab-btn');
-  if (!btn) return;
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  ACTIVE_DOC  = btn.dataset.doc;
-  ACTIVE_LANG = btn.dataset.lang;
-  if (SID) showPDF(ACTIVE_DOC, ACTIVE_LANG);
-});
-
+// ── PDF preview ────────────────────────────────────────────────────
 function showPDF(doc, lang) {
-  const frame = document.getElementById('pdf-frame');
-  const ph    = document.getElementById('pdf-placeholder');
   if (!SID) return;
-  const url = `/api/preview/${SID}/${doc}/${lang}?t=${Date.now()}`;
-  frame.src = url;
+  const frame = $('pdf-frame');
+  const ph    = $('pdf-ph');
+  frame.src          = `/api/preview/${SID}/${doc}/${lang}?t=${Date.now()}`;
   frame.style.display = 'block';
   ph.style.display    = 'none';
 }
 
-// ── ATS rendering ─────────────────────────────────────────────────────────
-function renderATS(ats) {
-  document.getElementById('ats-placeholder').style.display = 'none';
-  document.getElementById('ats-content').style.display     = 'block';
-  document.getElementById('ats-badge').style.display       = 'inline-block';
+$('tabs').addEventListener('click', e => {
+  const t = e.target.closest('.tab');
+  if (!t) return;
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+  t.classList.add('on');
+  ADOC  = t.dataset.doc;
+  ALANG = t.dataset.lang;
+  showPDF(ADOC, ALANG);
+});
 
-  const score = ats.score || 0;
-  const grade = ats.grade || '?';
-
-  // Ring
-  const circum = 2 * Math.PI * 55; // 345.4
-  const offset = circum * (1 - score / 100);
-  const ring   = document.getElementById('ring-fill');
-  setTimeout(() => { ring.style.strokeDashoffset = offset; }, 100);
-
-  // Change ring colour based on score
-  if (score >= 90)      ring.style.stroke = '#22c55e';
-  else if (score >= 75) ring.style.stroke = '#4f7ef8';
-  else if (score >= 60) ring.style.stroke = '#f59e0b';
-  else                  ring.style.stroke = '#ef4444';
-
-  document.getElementById('score-val').textContent   = score;
-  document.getElementById('score-grade').textContent = grade;
-  document.getElementById('score-bar-fill').style.width = score + '%';
-  document.getElementById('score-summary').textContent =
-    `${ats.match_count || 0} / ${ats.total_keywords || 0} keywords matched`;
-
-  // Keywords
-  function renderKw(containerId, kws, cls) {
-    const el = document.getElementById(containerId);
-    el.innerHTML = '';
-    (kws || []).slice(0, 20).forEach(kw => {
-      const span = document.createElement('span');
-      span.className = `kw-pill ${cls}`;
-      span.textContent = kw;
-      el.appendChild(span);
-    });
-    if (!kws || kws.length === 0) {
-      el.innerHTML = `<span style="color:var(--muted);font-size:12px">None</span>`;
-    }
-  }
-  renderKw('kw-matched', ats.matched,  'matched');
-  renderKw('kw-missing', ats.missing,  'missing');
-}
-
-// ── Downloads ─────────────────────────────────────────────────────────────
-function enableDownloads(on) {
-  ['dl-resume-en','dl-resume-de','dl-cl-en','dl-cl-de'].forEach(id => {
-    const el = document.getElementById(id);
-    if (on) el.removeAttribute('disabled');
-    else    el.setAttribute('disabled', true);
+// ── Enable/disable downloads ───────────────────────────────────────
+function setDownloads(on) {
+  ['dl-re', 'dl-rd', 'dl-ce', 'dl-cd'].forEach(id => {
+    $(id).setAttribute('aria-disabled', on ? 'false' : 'true');
   });
 }
 
-function dlPdf(doc, lang) {
+function dlClick(doc, lang) {
   if (!SID) { toast('Generate a resume first', 'info'); return false; }
   window.location.href = `/api/download/${SID}/${doc}/${lang}`;
   return false;
 }
 
-// ── Revise ────────────────────────────────────────────────────────────────
-document.getElementById('btn-revise').addEventListener('click', async () => {
-  const btn      = document.getElementById('btn-revise');
-  const feedback = document.getElementById('feedback-text').value.trim();
-  if (!feedback) { toast('Please describe what to change', 'info'); return; }
-  if (!SID)      { toast('Generate a resume first', 'info'); return; }
+// ── Generate ───────────────────────────────────────────────────────
+$('gen-btn').addEventListener('click', async () => {
+  const btn  = $('gen-btn');
+  const jd   = $('jd').value.trim();
+  const mods = $('mods').value.trim();
 
-  setLoading(btn, true);
-  progress(20);
-  revCount++;
+  btn.classList.add('busy');
+  btn.disabled = true;
+  prog(10);
+  status('Sending to Claude AI…', 'This can take 20–40 s — please wait');
 
   try {
-    const res = await fetch('/api/revise', {
+    const r = await fetch('/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sid: SID, feedback })
+      body: JSON.stringify({ sid: SID, jd, modifications: mods }),
     });
-    progress(70);
-    const json = await res.json();
-    if (json.error) { toast('Revision failed: ' + json.error, 'err'); return; }
+    prog(70);
+    status('Building PDF documents…', '');
 
-    if (json.ats) renderATS(json.ats);
-    showPDF(ACTIVE_DOC, ACTIVE_LANG);
+    let j;
+    try {
+      j = await r.json();
+    } catch (parseErr) {
+      throw new Error('Server returned an invalid response. Check the terminal for errors.');
+    }
 
-    // Log revision
-    const log = document.getElementById('rev-log');
-    document.getElementById('revision-history').style.display = 'block';
-    const ts = new Date().toLocaleTimeString();
-    log.innerHTML += `<div><strong>Rev ${revCount}</strong> @ ${ts} — ${feedback.slice(0,80)}${feedback.length>80?'…':''}</div>`;
+    if (!r.ok || j.error) {
+      throw new Error(j.error || `Server error ${r.status}`);
+    }
 
-    document.getElementById('feedback-text').value = '';
-    toast(`Revision ${revCount} applied`, 'ok');
-    progress(100);
+    setSID(j.sid);
+    prog(90);
 
-  } catch(e) {
-    toast('Revision failed: ' + e.message, 'err');
+    // ATS
+    if (j.ats) renderATS(j.ats);
+
+    // Preview
+    showPDF(ADOC, ALANG);
+    setDownloads(true);
+    $('rev-btn').disabled = false;
+    markDone(3); markDone(4);
+
+    const mode = j.claude_used ? 'Claude AI' : 'rule-based';
+    toast(`Resume generated (${mode})`, 'ok');
+    status('');
+    prog(100);
+
+  } catch (err) {
+    status('');
+    toast('Error: ' + err.message, 'err', 6000);
+    prog(100);
+    console.error(err);
   } finally {
-    setLoading(btn, false);
+    btn.classList.remove('busy');
+    btn.disabled = false;
   }
 });
 
-// ── Pre-score when JD is pasted (no generation needed) ───────────────────
-let _scoreDebounce;
-document.getElementById('jd-text').addEventListener('input', () => {
-  clearTimeout(_scoreDebounce);
-  _scoreDebounce = setTimeout(async () => {
-    const jd = document.getElementById('jd-text').value.trim();
-    if (jd.length < 80) return;  // too short
-    try {
-      const res = await fetch('/api/score', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sid: SID, jd })
-      });
-      const json = await res.json();
-      if (json.score !== undefined) renderATS(json);
-    } catch {}
-  }, 1000);
+// ── Revise ─────────────────────────────────────────────────────────
+$('rev-btn').addEventListener('click', async () => {
+  const btn = $('rev-btn');
+  const fb  = $('rev-ta').value.trim();
+
+  if (!fb) { toast('Describe what to change first', 'info'); return; }
+  if (!SID) { toast('Generate a resume first', 'info'); return; }
+
+  btn.classList.add('busy');
+  btn.disabled = true;
+  prog(10);
+  status('Applying revision…', 'Claude is rewriting based on your feedback');
+
+  try {
+    const r = await fetch('/api/revise', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sid: SID, feedback: fb }),
+    });
+    prog(70);
+
+    let j;
+    try { j = await r.json(); } catch { throw new Error('Invalid server response'); }
+    if (!r.ok || j.error) throw new Error(j.error || `Server error ${r.status}`);
+
+    if (j.ats) renderATS(j.ats);
+    showPDF(ADOC, ALANG);
+
+    REVN++;
+    const log = $('rev-log');
+    log.style.display = 'block';
+    const ts   = new Date().toLocaleTimeString();
+    const item = document.createElement('div');
+    item.className = 'rev-item';
+    item.innerHTML = `<strong>Revision ${REVN} · ${ts}</strong>${fb.slice(0, 120)}${fb.length > 120 ? '…' : ''}`;
+    log.prepend(item);
+
+    const rc = $('rev-count');
+    rc.style.display = 'inline-block';
+    rc.textContent   = REVN + ' revision' + (REVN !== 1 ? 's' : '');
+
+    $('rev-ta').value = '';
+    toast(`Revision ${REVN} applied`, 'ok');
+    status(''); prog(100);
+
+  } catch (err) {
+    status('');
+    toast('Revision failed: ' + err.message, 'err', 5000);
+    prog(100);
+  } finally {
+    btn.classList.remove('busy');
+    btn.disabled = false;
+  }
 });
 
-// ── Init ──────────────────────────────────────────────────────────────────
+// ── Boot: check Claude status ──────────────────────────────────────
 (async () => {
   try {
-    const st = await (await fetch('/api/status')).json();
-    const dot = document.getElementById('claude-dot');
-    const lbl = document.getElementById('claude-label');
-    if (!st.claude) {
-      dot.className = 'dot off';
-      lbl.textContent = 'Rule-based mode (set ANTHROPIC_API_KEY to enable AI tailoring)';
+    const s = await (await fetch('/api/status')).json();
+    if (!s.claude) {
+      const p = $('ai-pill');
+      const l = $('ai-label');
+      p.classList.add('off');
+      l.textContent = 'Rule-based (set ANTHROPIC_API_KEY)';
     }
-  } catch {}
+  } catch { /* server not up yet */ }
 })();
 </script>
 </body>
