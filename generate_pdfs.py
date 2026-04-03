@@ -4,16 +4,56 @@ Font  : Calibri (Windows)
 Photo : shef.png  –  embedded in EN and DE resume, no lines cross it
 """
 
-import os, re, sys, warnings
+import os, re, sys, warnings, platform
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 sys.stdout.reconfigure(encoding="utf-8")
 from fpdf import FPDF
 
-SCRIPT_DIR    = os.path.dirname(os.path.abspath(__file__))
-FONTS         = r"C:\Windows\Fonts"
-FONT          = "Calibri"
-PHOTO_PATH    = os.path.join(SCRIPT_DIR, "shef.png")
-OUTPUT_FOLDER = r"C:\Users\Shefin\JobApplications\Wölfel_WorkingStudent-Vibroacoustics_2026-04-01"
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PHOTO_PATH = os.path.join(SCRIPT_DIR, "shef.png")
+OUTPUT_FOLDER = os.path.join(SCRIPT_DIR, "generated")
+
+# ── Cross-platform font discovery ─────────────────────────────────────────────
+def _find_font_file(filename: str) -> str:
+    """Search common OS font directories for a given .ttf filename."""
+    _sys = platform.system()
+    if _sys == "Windows":
+        search = [r"C:\Windows\Fonts"]
+    elif _sys == "Darwin":
+        search = [
+            "/Library/Fonts",
+            "/System/Library/Fonts",
+            os.path.expanduser("~/Library/Fonts"),
+        ]
+    else:  # Linux / other
+        search = [
+            "/usr/share/fonts/truetype/msttcorefonts",
+            "/usr/share/fonts/truetype",
+            "/usr/share/fonts",
+            "/usr/local/share/fonts",
+            os.path.expanduser("~/.fonts"),
+        ]
+    for base in search:
+        direct = os.path.join(base, filename)
+        if os.path.isfile(direct):
+            return direct
+        # one level of subdirectories (Linux font trees)
+        if os.path.isdir(base):
+            for sub in os.listdir(base):
+                candidate = os.path.join(base, sub, filename)
+                if os.path.isfile(candidate):
+                    return candidate
+    return ""
+
+# Calibri → DejaVuSans fallback map
+_FONT_MAP = {
+    "":   ("calibri.ttf",   "DejaVuSans.ttf"),
+    "B":  ("calibrib.ttf",  "DejaVuSans-Bold.ttf"),
+    "I":  ("calibrii.ttf",  "DejaVuSans-Oblique.ttf"),
+    "BI": ("calibriz.ttf",  "DejaVuSans-BoldOblique.ttf"),
+}
+
+FONT = "Calibri"
 
 BLACK = (0,   0,   0)
 DGRN  = (40,  40,  40)
@@ -35,11 +75,14 @@ class PDFBase(FPDF):
         super().__init__("P", "mm", "A4")
         self.set_margins(ML, MT, MR)
         self.set_auto_page_break(True, MB)
-        for style, fname in [("",   "calibri.ttf"),
-                              ("B",  "calibrib.ttf"),
-                              ("I",  "calibrii.ttf"),
-                              ("BI", "calibriz.ttf")]:
-            self.add_font(FONT, style, os.path.join(FONTS, fname))
+        for style, (primary, fallback) in _FONT_MAP.items():
+            path = _find_font_file(primary) or _find_font_file(fallback)
+            if not path:
+                raise RuntimeError(
+                    f"Font not found: {primary} (or fallback {fallback}). "
+                    "Install Calibri or DejaVu fonts."
+                )
+            self.add_font(FONT, style, path)
 
     def f(self, style="", size=10, color=BLACK):
         self.set_font(FONT, style, size)

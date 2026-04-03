@@ -4,7 +4,7 @@ Run:  python app.py
 Open: http://localhost:5001
 """
 
-import os, sys, json, uuid, io, copy, time, threading, traceback
+import os, sys, json, uuid, io, copy, time, threading, traceback, atexit
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -47,9 +47,40 @@ OUTPUT_DIR = os.path.join(SCRIPT_DIR, "generated")
 for d in (UPLOAD_DIR, OUTPUT_DIR):
     os.makedirs(d, exist_ok=True)
 
-# ── Session store ──────────────────────────────────────────────────────────────
+# ── Session store (in-memory + JSON persistence) ──────────────────────────────
+_SESSIONS_FILE = os.path.join(SCRIPT_DIR, "sessions.json")
 _STORE: dict = {}
 _LOCK = threading.Lock()
+SESSION_TTL = 28800  # 8 hours
+
+
+def _load_sessions() -> None:
+    """Load persisted sessions from disk on startup."""
+    if not os.path.isfile(_SESSIONS_FILE):
+        return
+    try:
+        with open(_SESSIONS_FILE) as f:
+            data = json.load(f)
+        now = time.time()
+        with _LOCK:
+            for sid, sess in data.items():
+                if now - sess.get("ts", 0) < SESSION_TTL:
+                    _STORE[sid] = sess
+    except Exception:
+        pass  # corrupt file — start fresh
+
+
+def _save_sessions() -> None:
+    """Persist current sessions to disk (called on purge and shutdown)."""
+    try:
+        with _LOCK:
+            snapshot = {k: v for k, v in _STORE.items()
+                        if isinstance(v, dict) and "ts" in v}
+        with open(_SESSIONS_FILE, "w") as f:
+            json.dump(snapshot, f)
+    except Exception:
+        pass
+
 
 def store_get(sid: str) -> dict:
     with _LOCK:
@@ -58,12 +89,28 @@ def store_get(sid: str) -> dict:
         _STORE[sid]["ts"] = time.time()
         return _STORE[sid]
 
-def store_purge():
+
+def store_purge() -> None:
     now = time.time()
     with _LOCK:
-        stale = [k for k, v in _STORE.items() if now - v.get("ts", 0) > 28800]
+        stale = [k for k, v in _STORE.items() if now - v.get("ts", 0) > SESSION_TTL]
         for k in stale:
             del _STORE[k]
+    _save_sessions()
+
+
+def _purge_loop() -> None:
+    """Background thread: purge stale sessions every 30 minutes."""
+    while True:
+        time.sleep(1800)
+        store_purge()
+
+
+# Load persisted sessions and start background purge thread
+_load_sessions()
+_purge_thread = threading.Thread(target=_purge_loop, daemon=True)
+_purge_thread.start()
+atexit.register(_save_sessions)
 
 
 # ── PDF helpers ────────────────────────────────────────────────────────────────
@@ -187,7 +234,6 @@ def extract_pdf_text(file_bytes: bytes) -> str:
 
 @app.route("/")
 def index():
-    store_purge()
     claude_on = _HAS_CLAUDE and bool(os.environ.get("ANTHROPIC_API_KEY"))
     return render_template("index.html", claude_available=claude_on)
 

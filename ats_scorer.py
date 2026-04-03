@@ -9,6 +9,73 @@ score_resume(resume_text, jd_text) -> dict
 import re
 from collections import Counter
 
+# ── Abbreviation aliases (both directions: abbrev→full and full→abbrev) ───────
+ALIASES: dict[str, str] = {
+    # ML / AI
+    "ml":   "machine learning",   "machine learning": "ml",
+    "ai":   "artificial intelligence",
+    "dl":   "deep learning",
+    "nlp":  "natural language processing",
+    "cv":   "computer vision",
+    "llm":  "large language model",
+    # Engineering / physics
+    "fea":  "finite element analysis",
+    "fem":  "finite element",       "finite element": "fem",
+    "fvm":  "finite volume",        "finite volume":  "fvm",
+    "cfd":  "computational fluid dynamics", "computational fluid dynamics": "cfd",
+    "ode":  "ordinary differential equation",
+    "pde":  "partial differential equation",
+    "dsp":  "digital signal processing",    "signal processing": "dsp",
+    "fft":  "fast fourier transform",
+    "pid":  "proportional integral derivative",
+    "daq":  "data acquisition",             "data acquisition": "daq",
+    # HPC / systems
+    "hpc":  "high performance computing",
+    "gpu":  "graphics processing unit",
+    "cpu":  "central processing unit",
+    "mpi":  "message passing interface",
+    # Software
+    "api":  "application programming interface",
+    "sdk":  "software development kit",
+    "ci":   "continuous integration",
+    "cd":   "continuous deployment",
+    "oop":  "object oriented programming",
+    "ide":  "integrated development environment",
+    "rest": "representational state transfer",
+    "sql":  "structured query language",
+    "nosql":"not only sql",
+    # German abbreviations common in job ads
+    "wstud":"werkstudent",  "werkstudent": "working student",
+}
+
+def _expand_aliases(text: str) -> str:
+    """Append alias expansions so both the abbreviation and its full form are searchable."""
+    tl = text.lower()
+    extras = []
+    for abbrev, expansion in ALIASES.items():
+        # Word-boundary match for short terms
+        pat = r'\b' + re.escape(abbrev) + r'\b'
+        if re.search(pat, tl):
+            extras.append(expansion)
+    return text + " " + " ".join(extras) if extras else text
+
+
+def _stem(word: str) -> str:
+    """Very lightweight suffix stripping — catches common engineering term variants."""
+    for suffix, replacement in [
+        ("ations", "ate"), ("ation", "ate"), ("ations", ""),
+        ("ings", ""), ("ing", ""), ("ments", ""), ("ment", ""),
+        ("ities", ""), ("ity", ""), ("ical", ""), ("ically", ""),
+        ("ers", ""), ("er", ""), ("ies", "y"), ("ied", "y"),
+        ("ness", ""), ("less", ""), ("able", ""), ("ible", ""),
+        ("ive", ""), ("ous", ""), ("al", ""), ("ly", ""),
+        ("ed", ""), ("es", ""), ("s", ""),
+    ]:
+        if word.endswith(suffix) and len(word) - len(suffix) > 3:
+            return word[: len(word) - len(suffix)] + replacement
+    return word
+
+
 # ── Stop words ────────────────────────────────────────────────────────────────
 STOP = {
     'the','a','an','and','or','but','in','on','at','to','for','of','with',
@@ -75,13 +142,14 @@ def _normalise(text: str) -> str:
 
 
 def _extract_words(text: str) -> list[str]:
-    norm = _normalise(text)
+    norm = _normalise(_expand_aliases(text))
     return [w for w in norm.split() if w not in STOP and len(w) > 2]
 
 
 def _extract_tech(text: str) -> set[str]:
+    expanded = _expand_aliases(text)
     found = set()
-    tl = text.lower()
+    tl = expanded.lower()
     for pat in TECH_PATTERNS:
         m = re.search(pat, tl)
         if m:
@@ -90,11 +158,24 @@ def _extract_tech(text: str) -> set[str]:
 
 
 def _top_keywords(text: str, n=60) -> list[str]:
+    """Extract top n keywords, grouping variants by stem so 'measuring' and
+    'measurement' both boost the same concept. Returns original word forms
+    so substring matching against resume text still works."""
     words = _extract_words(text)
+    # Count each word normally
     counts = Counter(words)
-    # Keep only meaningful ones (len > 3 and not pure numbers)
-    return [w for w, _ in counts.most_common(n * 2)
-            if len(w) > 3 and not w.isdigit()][:n]
+    # Also accumulate counts by stem so morphological variants are merged
+    stem_totals: dict[str, int] = {}
+    stem_best: dict[str, str] = {}   # stem → most common original form
+    for w, c in counts.items():
+        if len(w) <= 3 or w.isdigit():
+            continue
+        s = _stem(w)
+        stem_totals[s] = stem_totals.get(s, 0) + c
+        if s not in stem_best or counts[w] > counts[stem_best[s]]:
+            stem_best[s] = w
+    ranked = sorted(stem_totals.items(), key=lambda x: x[1], reverse=True)
+    return [stem_best[s] for s, _ in ranked if len(stem_best[s]) > 3][:n]
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -121,11 +202,13 @@ def score_resume(resume_text: str, jd_text: str) -> dict:
             'grade': 'N/A', 'error': 'No job description provided.'
         }
 
-    resume_lower = resume_text.lower()
+    # Expand aliases in both texts so abbreviations and full forms cross-match
+    resume_expanded = _expand_aliases(resume_text)
+    resume_lower    = resume_expanded.lower()
 
     # 1. Tech keyword extraction
     tech_jd     = _extract_tech(jd_text)
-    tech_resume = _extract_tech(resume_text)
+    tech_resume = _extract_tech(resume_expanded)
     tech_missing = sorted(tech_jd - tech_resume)
 
     # 2. General keyword extraction from JD
