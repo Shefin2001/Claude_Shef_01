@@ -180,20 +180,46 @@ html,body{height:100%;background:var(--paper);color:var(--ink);
   letter-spacing:.6px;color:var(--ink2)}
 .card-body{padding:18px 20px}
 
-/* status banner – shown while generating */
-.status-banner{
-  display:none;
+/* ── Progress stepper ──────────────────────────────────────────────────────── */
+.prog-banner{
+  display:none;flex-direction:column;gap:10px;
   background:linear-gradient(90deg,rgba(91,115,245,.06),rgba(124,92,245,.06));
   border:1px solid rgba(91,115,245,.18);border-radius:var(--r);
-  padding:12px 16px;
-  align-items:center;gap:10px;font-size:13px;color:var(--ink2);
+  padding:16px 20px;
 }
-.status-banner.show{display:flex}
-.status-spinner{
+.prog-banner.show{display:flex}
+.prog-top{display:flex;align-items:center;gap:10px}
+.prog-spinner{
   width:16px;height:16px;border-radius:50%;flex-shrink:0;
   border:2px solid rgba(91,115,245,.25);border-top-color:var(--accent);
   animation:spin .55s linear infinite;
 }
+.prog-title{font-size:13px;font-weight:600;color:var(--ink);flex:1}
+.prog-pct{font-size:12px;font-weight:700;color:var(--accent)}
+/* bar */
+.prog-track{height:6px;background:var(--border);border-radius:99px;overflow:hidden}
+.prog-fill{height:100%;border-radius:99px;width:0%;
+  background:linear-gradient(90deg,var(--accent),var(--accent3));
+  transition:width .45s ease}
+/* step list */
+.prog-steps{display:flex;flex-direction:column;gap:5px;margin-top:2px}
+.prog-step{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink3);
+  transition:color .2s}
+.prog-step.active{color:var(--ink);font-weight:600}
+.prog-step.done{color:var(--green)}
+.ps-icon{font-size:12px;width:16px;text-align:center;flex-shrink:0}
+.ps-spin{
+  display:inline-block;width:11px;height:11px;border-radius:50%;
+  border:2px solid rgba(91,115,245,.3);border-top-color:var(--accent);
+  animation:spin .5s linear infinite;
+}
+
+/* status banner – legacy (keep for fallback) */
+.status-banner{display:none}
+.status-banner.show{display:flex}
+.status-spinner{width:16px;height:16px;border-radius:50%;flex-shrink:0;
+  border:2px solid rgba(91,115,245,.25);border-top-color:var(--accent);
+  animation:spin .55s linear infinite}
 .status-msg{flex:1}
 .status-step{font-size:11px;color:var(--ink3);margin-top:2px}
 
@@ -204,6 +230,31 @@ html,body{height:100%;background:var(--paper);color:var(--ink);
 .ats-empty-icon{font-size:42px;opacity:.25;margin-bottom:10px}
 .ats-empty p{font-size:13px;font-weight:500;color:var(--ink2)}
 .ats-empty small{font-size:12px}
+
+/* big explicit score banner */
+.ats-score-banner{
+  display:flex;align-items:center;gap:16px;
+  padding:14px 18px;border-radius:var(--r-sm);margin-bottom:16px;
+  background:var(--paper);border:2px solid var(--border);
+  transition:border-color .3s,background .3s;
+}
+.ats-score-banner.grade-A{border-color:#22c55e;background:rgba(34,197,94,.06)}
+.ats-score-banner.grade-B{border-color:#5b73f5;background:rgba(91,115,245,.06)}
+.ats-score-banner.grade-C{border-color:#f59e0b;background:rgba(245,158,11,.06)}
+.ats-score-banner.grade-D,.ats-score-banner.grade-F{border-color:#ef4444;background:rgba(239,68,68,.06)}
+.ats-big-num{font-size:52px;font-weight:900;line-height:1;min-width:72px;text-align:center}
+.ats-big-num.grade-A{color:#16a34a}
+.ats-big-num.grade-B{color:var(--accent)}
+.ats-big-num.grade-C{color:#d97706}
+.ats-big-num.grade-D,.ats-big-num.grade-F{color:#dc2626}
+.ats-score-info{flex:1}
+.ats-grade-label{font-size:18px;font-weight:800;letter-spacing:-.3px;color:var(--ink)}
+.ats-score-sub{font-size:12px;color:var(--ink3);margin-top:3px}
+.ats-score-bar-wrap{margin-top:8px}
+.ats-score-bar-track{height:8px;background:var(--border);border-radius:99px;overflow:hidden}
+.ats-score-bar-fill{height:100%;border-radius:99px;
+  background:linear-gradient(90deg,#ef4444,#f59e0b,#22c55e);
+  transition:width 1s cubic-bezier(.4,0,.2,1)}
 
 .ats-wrap{display:grid;grid-template-columns:160px 1fr;gap:20px;align-items:start}
 
@@ -446,13 +497,15 @@ html,body{height:100%;background:var(--paper);color:var(--ink);
 <!-- ══════════════════ MAIN ════════════════════════════════════════════════════ -->
 <main class="main">
 
-  <!-- Status banner (visible while Claude is working) -->
-  <div class="status-banner" id="status-banner">
-    <div class="status-spinner"></div>
-    <div>
-      <div class="status-msg" id="status-msg">Generating your resume…</div>
-      <div class="status-step" id="status-step">This can take 20–40 seconds when Claude AI is active</div>
+  <!-- Progress Stepper -->
+  <div class="prog-banner" id="prog-banner">
+    <div class="prog-top">
+      <div class="prog-spinner"></div>
+      <div class="prog-title" id="prog-title">Starting…</div>
+      <div class="prog-pct" id="prog-pct">0%</div>
     </div>
+    <div class="prog-track"><div class="prog-fill" id="prog-fill"></div></div>
+    <div class="prog-steps" id="prog-steps"></div>
   </div>
 
   <!-- ATS Score -->
@@ -470,6 +523,19 @@ html,body{height:100%;background:var(--paper);color:var(--ink);
       </div>
       <!-- filled -->
       <div id="ats-filled" style="display:none">
+        <!-- explicit score banner -->
+        <div class="ats-score-banner" id="ats-score-banner">
+          <div class="ats-big-num" id="ats-big-num">—</div>
+          <div class="ats-score-info">
+            <div class="ats-grade-label" id="ats-grade-label">Grade —</div>
+            <div class="ats-score-sub" id="ats-score-sub">Generate to score</div>
+            <div class="ats-score-bar-wrap">
+              <div class="ats-score-bar-track">
+                <div class="ats-score-bar-fill" id="ats-score-bar" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="ats-wrap">
           <!-- ring -->
           <div class="ring-wrap">
@@ -477,17 +543,11 @@ html,body{height:100%;background:var(--paper);color:var(--ink);
               <svg viewBox="0 0 150 150" width="150" height="150">
                 <circle cx="75" cy="75" r="62" fill="none" stroke="#e4e7f0" stroke-width="10"/>
                 <circle id="ring-arc" cx="75" cy="75" r="62"
-                  fill="none" stroke="url(#grad)" stroke-width="10"
+                  fill="none" stroke="#5b73f5" stroke-width="10"
                   stroke-linecap="round"
                   stroke-dasharray="389.6"
                   stroke-dashoffset="389.6"
                   style="transition:stroke-dashoffset 1.1s cubic-bezier(.4,0,.2,1)"/>
-                <defs>
-                  <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stop-color="#5b73f5"/>
-                    <stop offset="100%" stop-color="#22c55e"/>
-                  </linearGradient>
-                </defs>
               </svg>
               <div class="ring-center">
                 <div class="ring-score" id="r-score">0</div>
@@ -651,6 +711,93 @@ function markDone(n) {
   if (nb) nb.textContent = '✓';
 }
 
+// ── Progress Stepper ───────────────────────────────────────────────
+const STEPS = [
+  { label: 'Analyzing job description',      verb: 'Reading JD keywords…'         },
+  { label: 'Tailoring resume with Claude',   verb: 'Claude AI rewriting bullets…' },
+  { label: 'Tailoring cover letter',         verb: 'Adapting cover letter…'        },
+  { label: 'Building PDFs (EN + DE)',        verb: 'Generating 4 documents…'       },
+  { label: 'Scoring ATS match',              verb: 'Checking keyword coverage…'    },
+];
+
+let _stepperTimer = null;
+
+function stepperStart(mode) {
+  // mode: 'generate' | 'revise' | 'boost' | 'agent'
+  const steps = mode === 'boost'  ? [STEPS[0], STEPS[3], STEPS[4]] :
+                mode === 'agent'  ? [
+                  {label:'Searching GitHub for reference repo', verb:'GitHub API search…'},
+                  {label:'Creating adapted project entry',      verb:'Claude Haiku writing bullets…'},
+                  STEPS[3], STEPS[4]
+                ] : STEPS;
+
+  const banner = $('prog-banner');
+  const stepsEl= $('prog-steps');
+  banner.classList.add('show');
+  stepsEl.innerHTML = steps.map((s,i) =>
+    `<div class="prog-step" id="ps${i}">
+      <span class="ps-icon" id="psi${i}">○</span>
+      <span>${s.label}</span>
+    </div>`
+  ).join('');
+
+  let cur = 0;
+  const pcts = steps.map((_,i) => Math.round(10 + (i+1) * (88 / steps.length)));
+
+  function advance(idx) {
+    // Mark previous done
+    if (idx > 0) {
+      $(`ps${idx-1}`).className  = 'prog-step done';
+      $(`psi${idx-1}`).textContent = '✓';
+    }
+    if (idx >= steps.length) {
+      $('prog-title').textContent = 'Complete!';
+      $('prog-pct').textContent   = '100%';
+      $('prog-fill').style.width  = '100%';
+      setTimeout(() => banner.classList.remove('show'), 1800);
+      return;
+    }
+    $(`ps${idx}`).className = 'prog-step active';
+    $(`psi${idx}`).innerHTML= '<span class="ps-spin"></span>';
+    $('prog-title').textContent = steps[idx].verb;
+    $('prog-pct').textContent   = pcts[idx] + '%';
+    $('prog-fill').style.width  = pcts[idx] + '%';
+  }
+
+  advance(0);
+  // Auto-advance on a rough schedule (backend controls real duration)
+  const delays = mode === 'generate' ? [500, 8000, 22000, 30000] :
+                 mode === 'revise'   ? [500, 8000, 22000, 30000] :
+                 mode === 'boost'    ? [400, 3000] : [600, 6000, 10000];
+  delays.forEach((d, i) => {
+    const t = setTimeout(() => advance(i + 1), d);
+    if (!window._stepTimers) window._stepTimers = [];
+    window._stepTimers.push(t);
+  });
+}
+
+function stepperDone() {
+  (window._stepTimers || []).forEach(clearTimeout);
+  window._stepTimers = [];
+  // Force final state
+  const steps = $('prog-steps').querySelectorAll('.prog-step');
+  steps.forEach((s, i) => {
+    s.className = 'prog-step done';
+    const icon = s.querySelector('.ps-icon');
+    if (icon) icon.textContent = '✓';
+  });
+  $('prog-title').textContent = 'Done!';
+  $('prog-pct').textContent   = '100%';
+  $('prog-fill').style.width  = '100%';
+  setTimeout(() => $('prog-banner').classList.remove('show'), 1800);
+}
+
+function stepperError() {
+  (window._stepTimers || []).forEach(clearTimeout);
+  window._stepTimers = [];
+  $('prog-banner').classList.remove('show');
+}
+
 // ── Drop zones ─────────────────────────────────────────────────────
 function dropzone(zid, iid) {
   const z = $(zid), inp = $(iid);
@@ -712,6 +859,10 @@ $('ri').addEventListener('change', async function () {
 });
 
 // ── ATS rendering ──────────────────────────────────────────────────
+function gradeClass(s) {
+  return s >= 90 ? 'grade-A' : s >= 75 ? 'grade-B' : s >= 55 ? 'grade-C' : 'grade-D';
+}
+
 function renderATS(d) {
   if (!d || typeof d.score === 'undefined') return;
 
@@ -719,21 +870,31 @@ function renderATS(d) {
   $('ats-filled').style.display = 'block';
   $('ats-badge').style.display  = 'inline-block';
 
-  const s = d.score || 0;
+  const s   = d.score || 0;
+  const gc  = gradeClass(s);
+  const clr = s >= 90 ? '#22c55e' : s >= 75 ? '#5b73f5' : s >= 60 ? '#f59e0b' : '#ef4444';
 
-  // Animate ring: C = 2π×62 ≈ 389.6
+  // ── Big explicit score banner ──
+  const banner = $('ats-score-banner');
+  banner.className = 'ats-score-banner ' + gc;
+  const bigNum = $('ats-big-num');
+  bigNum.textContent = s;
+  bigNum.className   = 'ats-big-num ' + gc;
+  $('ats-grade-label').textContent = `Grade ${d.grade || '—'}`;
+  $('ats-score-sub').textContent   =
+    `${d.match_count || 0} of ${d.total_keywords || 0} keywords matched`;
+  setTimeout(() => $('ats-score-bar').style.width = s + '%', 80);
+
+  // ── Ring ──
   const arc    = $('ring-arc');
   const offset = 389.6 * (1 - s / 100);
-  setTimeout(() => arc.style.strokeDashoffset = offset, 80);
-
-  // Colour by score
-  const clr = s >= 90 ? '#22c55e' : s >= 75 ? '#5b73f5' : s >= 60 ? '#f59e0b' : '#ef4444';
   arc.style.stroke = clr;
+  setTimeout(() => arc.setAttribute('stroke-dashoffset', offset), 80);
 
   $('r-score').textContent = s;
   $('r-grade').textContent = d.grade || '';
   $('r-bar').style.width   = s + '%';
-  $('r-meta').textContent  = `${d.match_count || 0} of ${d.total_keywords || 0} keywords matched`;
+  $('r-meta').textContent  = `${d.match_count || 0} / ${d.total_keywords || 0} keywords`;
 
   function pills(id, list, cls) {
     const el = $(id);
@@ -812,8 +973,7 @@ $('gen-btn').addEventListener('click', async () => {
 
   btn.classList.add('busy');
   btn.disabled = true;
-  prog(10);
-  status('Sending to Claude AI…', 'This can take 20–40 s — please wait');
+  stepperStart('generate');
 
   try {
     const r = await fetch('/api/generate', {
@@ -821,8 +981,6 @@ $('gen-btn').addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: SID, jd, modifications: mods }),
     });
-    prog(70);
-    status('Building PDF documents…', '');
 
     let j;
     try {
@@ -836,7 +994,7 @@ $('gen-btn').addEventListener('click', async () => {
     }
 
     setSID(j.sid);
-    prog(90);
+    stepperDone();
 
     // ATS — always render (score=0 shown if no JD)
     renderATS(j.ats || {score: 0, grade:'N/A', matched:[], missing:[], tech_missing:[],
@@ -851,13 +1009,10 @@ $('gen-btn').addEventListener('click', async () => {
 
     const mode = j.claude_used ? 'Claude AI' : 'rule-based';
     toast(`Resume generated (${mode})`, 'ok');
-    status('');
-    prog(100);
 
   } catch (err) {
-    status('');
+    stepperError();
     toast('Error: ' + err.message, 'err', 6000);
-    prog(100);
     console.error(err);
   } finally {
     btn.classList.remove('busy');
@@ -875,8 +1030,7 @@ $('rev-btn').addEventListener('click', async () => {
 
   btn.classList.add('busy');
   btn.disabled = true;
-  prog(10);
-  status('Applying revision…', 'Claude is rewriting based on your feedback');
+  stepperStart('revise');
 
   try {
     const r = await fetch('/api/revise', {
@@ -884,12 +1038,12 @@ $('rev-btn').addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: SID, feedback: fb }),
     });
-    prog(70);
 
     let j;
     try { j = await r.json(); } catch { throw new Error('Invalid server response'); }
     if (!r.ok || j.error) throw new Error(j.error || `Server error ${r.status}`);
 
+    stepperDone();
     renderATS(j.ats || {score: 0, grade:'N/A', matched:[], missing:[], tech_missing:[],
       tech_in_jd:[], total_keywords:0, match_count:0});
     updateBoostButtons(j.ats);
@@ -910,12 +1064,10 @@ $('rev-btn').addEventListener('click', async () => {
 
     $('rev-ta').value = '';
     toast(`Revision ${REVN} applied`, 'ok');
-    status(''); prog(100);
 
   } catch (err) {
-    status('');
+    stepperError();
     toast('Revision failed: ' + err.message, 'err', 5000);
-    prog(100);
   } finally {
     btn.classList.remove('busy');
     btn.disabled = false;
@@ -949,21 +1101,20 @@ $('kw-boost-btn').addEventListener('click', async () => {
   const btn = $('kw-boost-btn');
   if (!SID) { toast('Generate first', 'info'); return; }
   btn.classList.add('busy'); btn.disabled = true;
-  prog(10); status('Injecting missing keywords…', 'Haiku rewriting bullets');
+  stepperStart('boost');
   try {
     const r = await fetch('/api/keyword-boost', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({sid: SID}),
     });
-    prog(70);
     let j; try { j = await r.json(); } catch { throw new Error('Invalid response'); }
     if (!r.ok || j.error) throw new Error(j.error || `Error ${r.status}`);
+    stepperDone();
     renderATS(j.ats); updateBoostButtons(j.ats);
     showPDF(ADOC, ALANG);
     toast(`Keywords injected — score now ${j.ats.score}`, 'ok');
-    status(''); prog(100);
   } catch(err) {
-    status(''); toast('Keyword boost failed: ' + err.message, 'err', 5000); prog(100);
+    stepperError(); toast('Keyword boost failed: ' + err.message, 'err', 5000);
   } finally { btn.classList.remove('busy'); btn.disabled = false; }
 });
 
@@ -972,16 +1123,16 @@ $('proj-agent-btn').addEventListener('click', async () => {
   const btn = $('proj-agent-btn');
   if (!SID) { toast('Generate first', 'info'); return; }
   btn.classList.add('busy'); btn.disabled = true;
-  prog(10); status('Project Agent running…', 'Searching GitHub → creating project → rescoring');
+  stepperStart('agent');
   try {
     const r = await fetch('/api/project-agent', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({sid: SID}),
     });
-    prog(70);
     let j; try { j = await r.json(); } catch { throw new Error('Invalid response'); }
     if (!r.ok || j.error) throw new Error(j.error || `Error ${r.status}`);
 
+    stepperDone();
     renderATS(j.ats); updateBoostButtons(j.ats);
     showPDF(ADOC, ALANG);
 
@@ -996,9 +1147,8 @@ $('proj-agent-btn').addEventListener('click', async () => {
       &nbsp;·&nbsp; ${src}`;
 
     toast(`Project added — ATS ${j.ats_before}→${j.ats_after}`, 'ok');
-    status(''); prog(100);
   } catch(err) {
-    status(''); toast('Project agent failed: ' + err.message, 'err', 5000); prog(100);
+    stepperError(); toast('Project agent failed: ' + err.message, 'err', 5000);
   } finally { btn.classList.remove('busy'); btn.disabled = false; }
 });
 
