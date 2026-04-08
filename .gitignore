@@ -1,5 +1,7 @@
 .env
 Api.env
+.claude.json
+sessions.json
 generated/
 uploads/
 __pycache__/
