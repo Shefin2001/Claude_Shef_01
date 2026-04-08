@@ -765,10 +765,11 @@ function stepperStart(mode) {
   }
 
   advance(0);
-  // Auto-advance on a rough schedule (backend controls real duration)
-  const delays = mode === 'generate' ? [500, 8000, 22000, 30000] :
-                 mode === 'revise'   ? [500, 8000, 22000, 30000] :
-                 mode === 'boost'    ? [400, 3000] : [600, 6000, 10000];
+  // Only simulate up to step 2 (Tailoring resume — the real slow part ~20s).
+  // Steps 3+ (cover letter, PDFs, ATS scoring) are fast — stepperDone() handles them.
+  const delays = mode === 'generate' ? [400, 12000] :
+                 mode === 'revise'   ? [400, 12000] :
+                 mode === 'boost'    ? [300] : [400, 7000];
   delays.forEach((d, i) => {
     const t = setTimeout(() => advance(i + 1), d);
     if (!window._stepTimers) window._stepTimers = [];
@@ -779,17 +780,37 @@ function stepperStart(mode) {
 function stepperDone() {
   (window._stepTimers || []).forEach(clearTimeout);
   window._stepTimers = [];
-  // Force final state
-  const steps = $('prog-steps').querySelectorAll('.prog-step');
-  steps.forEach((s, i) => {
-    s.className = 'prog-step done';
-    const icon = s.querySelector('.ps-icon');
-    if (icon) icon.textContent = '✓';
+
+  // Find the first step not yet marked done and fast-sequence the rest
+  const stepEls = Array.from($('prog-steps').querySelectorAll('.prog-step'));
+  const firstPending = stepEls.findIndex(s => !s.classList.contains('done'));
+  const toFinish = firstPending >= 0 ? stepEls.slice(firstPending) : [];
+
+  let delay = 0;
+  toFinish.forEach((s, i) => {
+    setTimeout(() => {
+      s.className = 'prog-step active';
+      const icon = s.querySelector('.ps-icon');
+      if (icon) icon.innerHTML = '<span class="ps-spin"></span>';
+      const pct = Math.round(75 + (i + 1) * (24 / toFinish.length));
+      $('prog-pct').textContent  = pct + '%';
+      $('prog-fill').style.width = pct + '%';
+    }, delay);
+    delay += 350;
+    setTimeout(() => {
+      s.className = 'prog-step done';
+      const icon = s.querySelector('.ps-icon');
+      if (icon) icon.textContent = '✓';
+    }, delay);
+    delay += 50;
   });
-  $('prog-title').textContent = 'Done!';
-  $('prog-pct').textContent   = '100%';
-  $('prog-fill').style.width  = '100%';
-  setTimeout(() => $('prog-banner').classList.remove('show'), 1800);
+
+  setTimeout(() => {
+    $('prog-title').textContent = 'Done! ATS score updated.';
+    $('prog-pct').textContent   = '100%';
+    $('prog-fill').style.width  = '100%';
+  }, delay);
+  setTimeout(() => $('prog-banner').classList.remove('show'), delay + 1800);
 }
 
 function stepperError() {
