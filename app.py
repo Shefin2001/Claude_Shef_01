@@ -218,6 +218,176 @@ Return ONLY a JSON object. No markdown. No explanation. Exact schema:
         return en_data  # fall back to original
 
 
+def _clean_json(raw: str) -> str:
+    """Strip markdown fences from a Claude response."""
+    raw = raw.strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
+    if raw.endswith("```"):
+        raw = raw.rsplit("```", 1)[0]
+    return raw.strip()
+
+
+def _haiku_call(prompt: str, max_tokens: int = 800) -> str | None:
+    """Call Claude Haiku — cheap, fast, for content tasks."""
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not (_HAS_CLAUDE and api_key):
+        return None
+    try:
+        client = anthropic.Anthropic(api_key=api_key)
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=max_tokens,
+            messages=[{"role": "user", "content": prompt}]
+        )
+        return resp.content[0].text
+    except Exception as e:
+        app.logger.error(f"Haiku call failed: {e}")
+        return None
+
+
+def tailor_cover_letter(cl_data: dict, jd: str, mods: str) -> dict:
+    """Rewrite cover letter opening/body to match JD — uses Haiku."""
+    if not jd:
+        return cl_data
+    prompt = f"""Rewrite this cover letter body to match the job description.
+
+Current body: {cl_data.get('body', '')[:500]}
+Role applied for: {cl_data.get('role', '')}
+Company: {cl_data.get('company', '')}
+
+JD (first 800 chars): {jd[:800]}
+Extra instructions: {mods or 'None'}
+
+Rules:
+- 3–4 sentences, formal tone
+- Include exact keywords from JD naturally
+- No banned words: leverage, utilize, spearhead, synergy, robust, streamline, innovative
+- Return ONLY JSON, no markdown: {{"body": "...", "role": "...", "company": "..."}}"""
+
+    raw = _haiku_call(prompt, max_tokens=600)
+    if not raw:
+        return cl_data
+    try:
+        result = copy.deepcopy(cl_data)
+        result.update(json.loads(_clean_json(raw)))
+        return result
+    except Exception:
+        return cl_data
+
+
+def keyword_boost(en_data: dict, missing: list, jd: str) -> dict:
+    """Targeted rewrite: inject missing keywords into existing bullets without adding projects."""
+    if not missing:
+        return en_data
+
+    # Flatten bullets with section tags
+    bullets = []
+    for exp in en_data.get("experience", []):
+        for b in exp.get("bullets", []):
+            bullets.append(b)
+    for proj in en_data.get("projects", []):
+        for b in proj.get("bullets", []):
+            bullets.append(b)
+
+    numbered = "\n".join(f"{i+1}. {b}" for i, b in enumerate(bullets[:18]))
+    prompt = f"""Resume bullets (numbered):
+{numbered}
+
+Missing keywords to add: {', '.join(missing[:8])}
+JD context: {jd[:400]}
+
+Rewrite only the 3–4 most relevant bullets to include the missing keywords naturally.
+Keep PSI structure (Problem → Tool/strategy → Quantified result). Bold tools/numbers with **asterisks**.
+Do NOT invent new facts. Use simple direct language.
+
+Return ONLY a JSON array — only changed bullets:
+[{{"index": 1, "text": "..."}}]"""
+
+    raw = _haiku_call(prompt, max_tokens=900)
+    if not raw:
+        return en_data
+    try:
+        changes = {c["index"]: c["text"] for c in json.loads(_clean_json(raw))}
+    except Exception:
+        return en_data
+
+    result = copy.deepcopy(en_data)
+    idx = 1
+    for exp in result.get("experience", []):
+        for j in range(len(exp.get("bullets", []))):
+            if idx in changes:
+                exp["bullets"][j] = changes[idx]
+            idx += 1
+    for proj in result.get("projects", []):
+        for j in range(len(proj.get("bullets", []))):
+            if idx in changes:
+                proj["bullets"][j] = changes[idx]
+            idx += 1
+    return result
+
+
+def _github_search(keywords: list) -> dict:
+    """Search GitHub REST API for a relevant repo, return name/description/readme."""
+    import urllib.request, urllib.parse
+    query = urllib.parse.quote(" ".join(keywords[:3]))
+    url = f"https://api.github.com/search/repositories?q={query}&sort=stars&per_page=5"
+    try:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "JobTailor/1.0",
+                          "Accept": "application/vnd.github.v3+json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            items = json.loads(r.read()).get("items", [])
+        if not items:
+            return {}
+        repo = items[0]
+        readme = ""
+        rurl = f"https://api.github.com/repos/{repo['full_name']}/readme"
+        try:
+            req2 = urllib.request.Request(
+                rurl, headers={"User-Agent": "JobTailor/1.0",
+                               "Accept": "application/vnd.github.v3.raw"})
+            with urllib.request.urlopen(req2, timeout=8) as r2:
+                readme = r2.read().decode("utf-8", errors="ignore")[:1500]
+        except Exception:
+            pass
+        return {"name": repo["name"], "description": repo.get("description", ""),
+                "url": repo["html_url"], "readme": readme}
+    except Exception as e:
+        app.logger.warning(f"GitHub search failed: {e}")
+        return {}
+
+
+def create_project(github: dict, tech_missing: list, jd: str) -> dict | None:
+    """Use Haiku to create an adapted project entry from a GitHub reference."""
+    prompt = f"""Create a resume project entry for a student applying to this role.
+
+Keywords to include: {', '.join(tech_missing[:6])}
+Reference repo (change all names/context — this is inspiration only):
+  Name: {github.get('name', 'N/A')}
+  Description: {github.get('description', '')}
+  README: {github.get('readme', '')[:600]}
+
+JD context: {jd[:400]}
+
+Rules:
+- 2–3 bullets, PSI format: Problem → Strategy (tools used) → Quantified result
+- Bold tools and numbers with **asterisks**
+- Rename the project completely to fit an engineering/academic context
+- No banned words: leverage, utilize, spearhead, synergy, robust, streamline, innovative
+
+Return ONLY JSON, no markdown:
+{{"name": "Project Title — Tool1, Tool2", "dates": "Jan 2025–Apr 2025", "bullets": ["...", "..."]}}"""
+
+    raw = _haiku_call(prompt, max_tokens=700)
+    if not raw:
+        return None
+    try:
+        return json.loads(_clean_json(raw))
+    except Exception:
+        return None
+
+
 def extract_pdf_text(file_bytes: bytes) -> str:
     if not _HAS_PDFPLUMBER:
         return ""
@@ -289,23 +459,29 @@ def api_generate():
     store["jd"]   = jd
     store["mods"] = mods
 
-    # Tailor content
-    en_data = tailor_with_claude(copy.deepcopy(EN), jd, mods)
-    de_data = copy.deepcopy(DE)
+    # Tailor content (Sonnet for resume, Haiku for cover letter)
+    en_data  = tailor_with_claude(copy.deepcopy(EN), jd, mods)
+    de_data  = copy.deepcopy(DE)
+    cl_en_tailored = tailor_cover_letter(copy.deepcopy(CL_EN), jd, mods)
+    cl_de_tailored = tailor_cover_letter(copy.deepcopy(CL_DE), jd, mods)
 
     # Build PDFs
     try:
         photo = store.get("photo_path", "")
-        paths = generate_pdfs(en_data, de_data, CL_EN, CL_DE, photo, sid)
-        store["pdfs"] = paths
+        paths = generate_pdfs(en_data, de_data, cl_en_tailored, cl_de_tailored, photo, sid)
+        store["pdfs"]    = paths
         store["en_data"] = en_data
+        store["cl_en"]   = cl_en_tailored
+        store["cl_de"]   = cl_de_tailored
     except Exception as e:
         app.logger.error(f"PDF generation error: {e}\n{traceback.format_exc()}")
         return jsonify({"error": f"PDF generation failed: {e}"}), 500
 
-    # ATS score
+    # ATS score — always compute (score=0 if no JD)
     resume_text = get_resume_text_from_data(en_data)
-    ats = score_resume(resume_text, jd) if jd else None
+    ats = score_resume(resume_text, jd) if jd else {"score": 0, "grade": "N/A",
+        "matched": [], "missing": [], "tech_in_jd": [], "tech_missing": [],
+        "total_keywords": 0, "match_count": 0}
     store["ats"] = ats
 
     claude_used = _HAS_CLAUDE and bool(os.environ.get("ANTHROPIC_API_KEY")) and bool(jd)
@@ -338,19 +514,117 @@ def api_revise():
 
     en_data = tailor_with_claude(copy.deepcopy(EN), jd, combined)
     de_data = copy.deepcopy(DE)
+    cl_en_tailored = tailor_cover_letter(copy.deepcopy(CL_EN), jd, combined)
+    cl_de_tailored = tailor_cover_letter(copy.deepcopy(CL_DE), jd, combined)
 
     try:
-        paths = generate_pdfs(en_data, de_data, CL_EN, CL_DE, photo, sid)
+        paths = generate_pdfs(en_data, de_data, cl_en_tailored, cl_de_tailored, photo, sid)
+        store["pdfs"]    = paths
+        store["en_data"] = en_data
+        store["cl_en"]   = cl_en_tailored
+        store["cl_de"]   = cl_de_tailored
+    except Exception as e:
+        return jsonify({"error": f"PDF generation failed: {e}"}), 500
+
+    resume_text = get_resume_text_from_data(en_data)
+    ats = score_resume(resume_text, jd) if jd else {"score": 0, "grade": "N/A",
+        "matched": [], "missing": [], "tech_in_jd": [], "tech_missing": [],
+        "total_keywords": 0, "match_count": 0}
+    store["ats"] = ats
+
+    return jsonify({"sid": sid, "ats": ats, "docs": list(paths.keys())})
+
+
+@app.route("/api/keyword-boost", methods=["POST"])
+def api_keyword_boost():
+    body = request.get_json(force=True, silent=True) or {}
+    sid  = body.get("sid", "")
+    if not sid:
+        return jsonify({"error": "No session ID — generate first"}), 400
+
+    store   = store_get(sid)
+    jd      = store.get("jd", "")
+    ats     = store.get("ats", {})
+    missing = ats.get("missing", [])
+
+    if not missing:
+        return jsonify({"error": "No missing keywords — score is already strong"}), 400
+
+    en_data = copy.deepcopy(store.get("en_data", copy.deepcopy(EN)))
+    en_data = keyword_boost(en_data, missing, jd)
+
+    de_data        = copy.deepcopy(DE)
+    cl_en_tailored = store.get("cl_en", copy.deepcopy(CL_EN))
+    cl_de_tailored = store.get("cl_de", copy.deepcopy(CL_DE))
+    photo          = store.get("photo_path", "")
+
+    try:
+        paths = generate_pdfs(en_data, de_data, cl_en_tailored, cl_de_tailored, photo, sid)
         store["pdfs"]    = paths
         store["en_data"] = en_data
     except Exception as e:
         return jsonify({"error": f"PDF generation failed: {e}"}), 500
 
     resume_text = get_resume_text_from_data(en_data)
-    ats = score_resume(resume_text, jd) if jd else None
-    store["ats"] = ats
+    new_ats = score_resume(resume_text, jd) if jd else store["ats"]
+    store["ats"] = new_ats
 
-    return jsonify({"sid": sid, "ats": ats, "docs": list(paths.keys())})
+    return jsonify({"sid": sid, "ats": new_ats, "docs": list(paths.keys())})
+
+
+@app.route("/api/project-agent", methods=["POST"])
+def api_project_agent():
+    body = request.get_json(force=True, silent=True) or {}
+    sid  = body.get("sid", "")
+    if not sid:
+        return jsonify({"error": "No session ID — generate first"}), 400
+
+    store        = store_get(sid)
+    jd           = store.get("jd", "")
+    ats          = store.get("ats", {})
+    tech_missing = ats.get("tech_missing", [])
+
+    if not tech_missing:
+        return jsonify({"error": "No missing tech keywords — score is already strong"}), 400
+
+    # Step 1: find a GitHub reference
+    github_info = _github_search(tech_missing[:3])
+
+    # Step 2: Claude Haiku creates an adapted project entry
+    new_project = create_project(github_info, tech_missing, jd)
+    if not new_project:
+        return jsonify({"error": "Could not create project — check ANTHROPIC_API_KEY"}), 500
+
+    # Step 3: prepend project and regenerate
+    en_data = copy.deepcopy(store.get("en_data", copy.deepcopy(EN)))
+    en_data["projects"].insert(0, new_project)
+
+    de_data        = copy.deepcopy(DE)
+    cl_en_tailored = store.get("cl_en", copy.deepcopy(CL_EN))
+    cl_de_tailored = store.get("cl_de", copy.deepcopy(CL_DE))
+    photo          = store.get("photo_path", "")
+
+    try:
+        paths = generate_pdfs(en_data, de_data, cl_en_tailored, cl_de_tailored, photo, sid)
+        store["pdfs"]    = paths
+        store["en_data"] = en_data
+    except Exception as e:
+        return jsonify({"error": f"PDF generation failed: {e}"}), 500
+
+    ats_before   = ats.get("score", 0)
+    resume_text  = get_resume_text_from_data(en_data)
+    new_ats      = score_resume(resume_text, jd) if jd else ats
+    store["ats"] = new_ats
+
+    return jsonify({
+        "sid":         sid,
+        "new_project": new_project,
+        "ats_before":  ats_before,
+        "ats_after":   new_ats.get("score", 0),
+        "github_url":  github_info.get("url", ""),
+        "ats":         new_ats,
+        "docs":        list(paths.keys()),
+    })
 
 
 @app.route("/api/score", methods=["POST"])

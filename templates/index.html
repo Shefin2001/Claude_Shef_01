@@ -517,6 +517,21 @@ html,body{height:100%;background:var(--paper);color:var(--ink);
     </div>
   </div>
 
+  <!-- Boost actions (shown after ATS scored) -->
+  <div id="boost-bar" style="display:none;gap:10px;flex-wrap:wrap">
+    <button class="rev-btn" id="kw-boost-btn" style="flex:1;min-width:160px" disabled>
+      <span class="rs" id="kw-sp"></span>
+      <span>🎯 Keyword Boost</span>
+    </button>
+    <button class="rev-btn" id="proj-agent-btn" style="flex:1;min-width:160px;border-color:var(--amber);color:var(--amber)" disabled>
+      <span class="rs" id="pa-sp"></span>
+      <span>⚡ Add GitHub Project</span>
+    </button>
+  </div>
+  <div id="boost-result" style="display:none" class="card">
+    <div class="card-body" id="boost-result-body" style="font-size:13px;color:var(--ink2)"></div>
+  </div>
+
   <!-- Preview -->
   <div class="card">
     <div class="card-h">
@@ -751,7 +766,7 @@ $('jd').addEventListener('input', () => {
         body: JSON.stringify({ sid: SID, jd }),
       });
       const j = await r.json();
-      if (j.score !== undefined) renderATS(j);
+      if (j.score !== undefined) { renderATS(j); updateBoostButtons(j); }
     } catch (e) { /* silent */ }
   }, 900);
 });
@@ -823,8 +838,10 @@ $('gen-btn').addEventListener('click', async () => {
     setSID(j.sid);
     prog(90);
 
-    // ATS
-    if (j.ats) renderATS(j.ats);
+    // ATS — always render (score=0 shown if no JD)
+    renderATS(j.ats || {score: 0, grade:'N/A', matched:[], missing:[], tech_missing:[],
+      tech_in_jd:[], total_keywords:0, match_count:0});
+    updateBoostButtons(j.ats);
 
     // Preview
     showPDF(ADOC, ALANG);
@@ -873,7 +890,9 @@ $('rev-btn').addEventListener('click', async () => {
     try { j = await r.json(); } catch { throw new Error('Invalid server response'); }
     if (!r.ok || j.error) throw new Error(j.error || `Server error ${r.status}`);
 
-    if (j.ats) renderATS(j.ats);
+    renderATS(j.ats || {score: 0, grade:'N/A', matched:[], missing:[], tech_missing:[],
+      tech_in_jd:[], total_keywords:0, match_count:0});
+    updateBoostButtons(j.ats);
     showPDF(ADOC, ALANG);
 
     REVN++;
@@ -901,6 +920,86 @@ $('rev-btn').addEventListener('click', async () => {
     btn.classList.remove('busy');
     btn.disabled = false;
   }
+});
+
+// ── Boost buttons visibility ───────────────────────────────────────
+function updateBoostButtons(ats) {
+  if (!ats || typeof ats.score === 'undefined') return;
+  const bar  = $('boost-bar');
+  const kwb  = $('kw-boost-btn');
+  const pab  = $('proj-agent-btn');
+  const s    = ats.score || 0;
+  const miss = (ats.missing || []).length;
+  const tmiss= (ats.tech_missing || []).length;
+
+  bar.style.display = SID && miss > 0 ? 'flex' : 'none';
+  kwb.disabled = !SID || miss === 0;
+  pab.disabled = !SID || tmiss === 0 || s >= 85;
+  if (s >= 85) {
+    pab.style.opacity = '0.35';
+    pab.title = 'Score already strong — no extra project needed';
+  } else {
+    pab.style.opacity = '';
+    pab.title = '';
+  }
+}
+
+// ── Keyword Boost ──────────────────────────────────────────────────
+$('kw-boost-btn').addEventListener('click', async () => {
+  const btn = $('kw-boost-btn');
+  if (!SID) { toast('Generate first', 'info'); return; }
+  btn.classList.add('busy'); btn.disabled = true;
+  prog(10); status('Injecting missing keywords…', 'Haiku rewriting bullets');
+  try {
+    const r = await fetch('/api/keyword-boost', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({sid: SID}),
+    });
+    prog(70);
+    let j; try { j = await r.json(); } catch { throw new Error('Invalid response'); }
+    if (!r.ok || j.error) throw new Error(j.error || `Error ${r.status}`);
+    renderATS(j.ats); updateBoostButtons(j.ats);
+    showPDF(ADOC, ALANG);
+    toast(`Keywords injected — score now ${j.ats.score}`, 'ok');
+    status(''); prog(100);
+  } catch(err) {
+    status(''); toast('Keyword boost failed: ' + err.message, 'err', 5000); prog(100);
+  } finally { btn.classList.remove('busy'); btn.disabled = false; }
+});
+
+// ── Project Agent ──────────────────────────────────────────────────
+$('proj-agent-btn').addEventListener('click', async () => {
+  const btn = $('proj-agent-btn');
+  if (!SID) { toast('Generate first', 'info'); return; }
+  btn.classList.add('busy'); btn.disabled = true;
+  prog(10); status('Project Agent running…', 'Searching GitHub → creating project → rescoring');
+  try {
+    const r = await fetch('/api/project-agent', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({sid: SID}),
+    });
+    prog(70);
+    let j; try { j = await r.json(); } catch { throw new Error('Invalid response'); }
+    if (!r.ok || j.error) throw new Error(j.error || `Error ${r.status}`);
+
+    renderATS(j.ats); updateBoostButtons(j.ats);
+    showPDF(ADOC, ALANG);
+
+    // Show result summary
+    const rb = $('boost-result');
+    const rbody = $('boost-result-body');
+    rb.style.display = 'block';
+    const delta = (j.ats_after || 0) - (j.ats_before || 0);
+    const src = j.github_url ? `<a href="${j.github_url}" target="_blank" style="color:var(--accent)">GitHub source</a>` : 'generated';
+    rbody.innerHTML = `<strong>Project added:</strong> ${j.new_project?.name || ''}
+      <br><span style="color:var(--green)">ATS: ${j.ats_before} → ${j.ats_after} (+${delta})</span>
+      &nbsp;·&nbsp; ${src}`;
+
+    toast(`Project added — ATS ${j.ats_before}→${j.ats_after}`, 'ok');
+    status(''); prog(100);
+  } catch(err) {
+    status(''); toast('Project agent failed: ' + err.message, 'err', 5000); prog(100);
+  } finally { btn.classList.remove('busy'); btn.disabled = false; }
 });
 
 // ── Boot: check Claude status ──────────────────────────────────────
